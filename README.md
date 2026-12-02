@@ -120,6 +120,7 @@ checked out from this repository at `tooling-ref`, never from the repository bei
 | Label-gated auto-merge | Decision script tested against a stand-in `gh`; **never run live**; concurrency question open |
 | Letta Code | Decision step tested by running it; **never run live** |
 | PR title check | Check script run against valid, invalid and hostile titles; **never run live** |
+| Release (release-please) | Workflow shape and example configs unit-tested; the `uv.lock` updater run against release-please 17.11.2 on a real lockfile; **never run live** |
 | Work status script | Unit-tested against canned `gh` output |
 | Claude Code hooks (examples) | Unit-tested; used in interactive sessions before being ported here |
 
@@ -402,6 +403,26 @@ only through `env`, is matched as data and is never printed.
 **Validated vs unverified.** The step's script is run for real in `tests/test_pr_title.py`, including a
 title with `$(...)`, backticks and a workflow command. **It has never run live**, so the check name
 `title / title` is expected, not observed.
+
+### Release (`release.yml`)
+
+**What it does.** Wraps release-please in manifest mode: merging Conventional Commit PRs keeps a
+standing release PR (next semver version and changelog) up to date; merging it creates the tag and the
+GitHub release and sets outputs (`release-created`, `tag-name`, `version`, `sha`, per-path `releases`).
+The caller's publish or deploy job `needs` the release job and runs on those outputs in the same run,
+never on a tag-push trigger (tags made with the default token start no workflow). Python uv packages
+get `pyproject.toml` and `uv.lock` bumped together; repositories without a package use the `simple` type.
+
+**Setup.** Copy [`examples/release-caller.yml`](examples/release-caller.yml) and the config files from
+[`examples/release-please/`](examples/release-please), pin the SHA, and optionally add a
+`RELEASE_PLEASE_TOKEN` secret so the release PR runs the required checks. Adoption, token setup,
+monorepos, the pre-1.0 rules and migrating a hand-written tag workflow are in
+[`docs/release.md`](docs/release.md).
+
+**Inputs.** `runs-on`, `config-file`, `manifest-file`, `target-branch`; optional secret `token`.
+
+**Security model.** `contents`, `pull-requests` and `issues: write` on one job and nothing else, no
+checkout, the action pinned by commit SHA, and a refusal to run from a pull request event.
 
 ### Work status (`scripts/work_status.py`)
 
