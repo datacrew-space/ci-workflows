@@ -26,14 +26,14 @@ jobs:
       pull-requests: write
       issues: write
     with:
-      runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+      runs-on: ${{ vars.CI_RUNS_ON }}
     secrets:
       token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
 
   publish-api:
     needs: release
     if: contains(fromJSON(needs.release.outputs.paths-released), 'packages/api')
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON) }}
     timeout-minutes: 15
     permissions:
       contents: read

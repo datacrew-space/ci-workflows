@@ -11,11 +11,14 @@ name: Release
 on:
   push:
     branches: [main]
-  # Re-run after a failed release or publish run. release-please picks up where the last merge left off.
+  # Manual run, for example to refresh the release PR. It does NOT retry a failed publish: once the
+  # release exists, a new run finds nothing to release and skips the publish job. To retry a failed
+  # publish, open the original run and choose "Re-run failed jobs"; the release job's outputs are kept.
   workflow_dispatch:
 
-# One release run at a time per branch, never cancelled mid-run: cancelling could leave a tag without
-# its release, or a release without its publish.
+# One release run at a time per branch, and a run in progress is never cancelled (that could leave a
+# tag without its release). GitHub keeps only one queued run, so an older queued run can be replaced
+# by a newer one; that is safe, because release-please reads the repository's state, not the event.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -32,7 +35,7 @@ jobs:
       pull-requests: write
       issues: write
     with:
-      runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+      runs-on: ${{ vars.CI_RUNS_ON }}
     secrets:
       # Optional. A fine-grained token (contents, pull requests and issues: write) makes the release PR
       # start the required checks. Unset, the release PR gets no checks; see docs/release.md.
@@ -43,7 +46,7 @@ jobs:
   publish:
     needs: release
     if: needs.release.outputs.release-created == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON) }}
     timeout-minutes: 15
     permissions:
       contents: read

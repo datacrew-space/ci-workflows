@@ -8,7 +8,10 @@ falling back to GITHUB_TOKEN, and the example configs agreeing with each other a
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -43,7 +46,9 @@ def test_nothing_is_granted_at_the_top_and_the_job_holds_only_what_release_pleas
     assert JOB["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "write"}
     assert JOB["timeout-minutes"] == 10
     assert JOB["runs-on"] == "${{ fromJSON(inputs.runs-on) }}"
-    assert ON["inputs"]["runs-on"]["default"] == '"ubuntu-latest"'
+    # Required, with no GitHub-hosted fallback: an unset CI_RUNS_ON fails the run visibly.
+    assert ON["inputs"]["runs-on"]["required"] is True
+    assert "default" not in ON["inputs"]["runs-on"]
 
 
 def test_every_action_is_pinned_by_full_commit_sha():
@@ -60,12 +65,61 @@ def test_the_token_is_an_optional_secret_that_falls_back_to_github_token():
     assert STEPS["release-please"]["with"]["token"] == "${{ secrets.token || github.token }}"
 
 
+BASH = shutil.which("bash")
+
+
+def run_guard(event: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [BASH, "-c", JOB["steps"][0]["run"]],
+        env={**os.environ, "EVENT_NAME": event},
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule"])
+def test_guard_allows_only_push_dispatch_and_schedule(event):
+    assert run_guard(event).returncode == 0
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+@pytest.mark.parametrize(
+    "event",
+    ["pull_request", "pull_request_target", "workflow_run", "issue_comment", "pull_request_review", "release", ""],
+)
+def test_guard_refuses_every_other_event(event):
+    result = run_guard(event)
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+
+
+# Each job output must read the action output of the same meaning, under the action's own name.
+ACTION_OUTPUT = {
+    "releases-created": "releases_created",
+    "paths-released": "paths_released",
+    "release-created": "release_created",
+    "tag-name": "tag_name",
+    "version": "version",
+    "sha": "sha",
+    "html-url": "html_url",
+    "prs-created": "prs_created",
+}
+
+
+@pytest.mark.parametrize("name,source", sorted(ACTION_OUTPUT.items()))
+def test_each_job_output_reads_the_action_output_it_is_named_for(name, source):
+    assert re.fullmatch(
+        r"\$\{\{ steps\.release\.outputs\." + source + r"( \|\| '[^']*')? \}\}", JOB["outputs"][name]
+    ), f"{name} must read steps.release.outputs.{source}"
+
+
 def test_pull_request_events_are_refused_before_the_token_is_used():
     steps = JOB["steps"]
     guard = steps[0]
-    assert guard["name"] == "Refuse pull request events"
+    assert guard["name"] == "Allow only push, workflow_dispatch and schedule"
     assert "${{" not in guard["run"]
-    assert "pull_request_target" in guard["run"] and "exit 1" in guard["run"]
+    assert "exit 1" in guard["run"]
     assert steps.index(STEPS["release-please"]) > 0
 
 
@@ -101,7 +155,7 @@ def test_caller_calls_the_workflow_pinned_and_grants_what_it_asks_for(name):
     call = doc["jobs"]["release"]
     assert call["uses"] == "datacrew-space/ci-workflows/.github/workflows/release.yml@<commit-sha>"
     assert call["permissions"] == JOB["permissions"]
-    assert call["with"]["runs-on"] == "${{ vars.CI_RUNS_ON || '\"ubuntu-latest\"' }}"
+    assert call["with"]["runs-on"] == "${{ vars.CI_RUNS_ON }}"
     assert call["secrets"] == {"token": "${{ secrets.RELEASE_PLEASE_TOKEN }}"}
 
 
@@ -117,6 +171,7 @@ def test_publish_jobs_are_gated_on_the_release_outputs_and_not_on_a_tag_push(nam
         assert "needs.release.outputs." in job["if"], key
         assert job["permissions"] == {"contents": "read"}, key
         assert job["timeout-minutes"] == 15, key
+        assert job["runs-on"] == "${{ fromJSON(vars.CI_RUNS_ON) }}", key
         for step in job["steps"]:
             if "uses" in step:
                 assert SHA.match(step["uses"].split(" ")[0]), step["uses"]

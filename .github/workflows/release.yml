@@ -14,8 +14,8 @@ name: Release (reusable)
 # Token: the optional secret `token` lets the release PR start the repository's required checks (a
 # PR opened with GITHUB_TOKEN gets none). Without it the action uses the job's GITHUB_TOKEN and the
 # limitation applies; docs/release.md says what to do then. Call this only from `push`,
-# `workflow_dispatch` or `schedule`: a `pull_request` run is refused below, so the token is never
-# handed to code from a pull request.
+# `workflow_dispatch` or `schedule`: any other event is refused below, so the token is never
+# handed to code from a pull request or an event a stranger can cause.
 #
 # Version rules live in the repository's release-please-config.json (the pre-1.0 switches
 # `bump-minor-pre-major` and `bump-patch-for-minor-pre-major` are config keys, not inputs here), and the
@@ -23,19 +23,20 @@ name: Release (reusable)
 # and writes through the API. The action runs on node24, so a self-hosted runner needs a runner
 # release that supports node24 actions.
 #
-# Runner: `runs-on` is a JSON string (a label or an array of labels), because `workflow_call` inputs
-# cannot be arrays. Callers pass a repository variable, e.g.
-# `runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}`.
+# Runner: `runs-on` is required and is a JSON string (a label or an array of labels), because
+# `workflow_call` inputs cannot be arrays. Callers pass the repository variable, e.g.
+# `runs-on: ${{ vars.CI_RUNS_ON }}` (`["self-hosted","linux"]`). There is no GitHub-hosted fallback: an
+# unset variable fails the run visibly instead of moving CI to a runner it was not meant for.
 
 on:
   workflow_call:
     inputs:
       runs-on:
         description: >-
-          Runner as a JSON string: a label or an array of labels, e.g. '"ubuntu-latest"' or
-          '["self-hosted","linux"]'.
+          Runner as a JSON string: a label or an array of labels, e.g. '["self-hosted","linux"]'.
+          Required: pass the repository variable CI_RUNS_ON.
         type: string
-        default: '"ubuntu-latest"'
+        required: true
       config-file:
         description: Path of the release-please config in the caller's repository.
         type: string
@@ -111,13 +112,14 @@ jobs:
       html-url: ${{ steps.release.outputs.html_url }}
       prs-created: ${{ steps.release.outputs.prs_created || 'false' }}
     steps:
-      - name: Refuse pull request events
+      - name: Allow only push, workflow_dispatch and schedule
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           case "$EVENT_NAME" in
-            pull_request|pull_request_target)
-              echo "::error::Call the release workflow from push, workflow_dispatch or schedule, never from a pull request event."
+            push|workflow_dispatch|schedule) ;;
+            *)
+              echo "::error::Call the release workflow only from push, workflow_dispatch or schedule."
               exit 1
               ;;
           esac

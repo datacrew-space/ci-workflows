@@ -19,7 +19,7 @@ creates the tag and the GitHub release. The repository's own build, publish or d
 
 1. A PR with a Conventional Commit title is squash-merged to `main` (see [`pr-title.yml`](../README.md#pr-title-check-pr-titleyml)).
 2. The release workflow runs on that push. release-please reads the commits since the last release and
-   opens or updates the release PR (`chore(main): release <version>`) with the changelog and the version
+   opens or updates the release PR with the changelog and the version
    files changed.
 3. Merging the release PR is the release decision. The same workflow, on that push, creates the tag
    and the GitHub release and sets its outputs.
@@ -39,20 +39,24 @@ or a `BREAKING CHANGE:` footer bumps major (see [Before 1.0](#before-10)). `chor
    `"release-type": "node"` (it bumps `package.json` and `package-lock.json`). release-please also supports
    many other types; see its [documentation](https://github.com/googleapis/release-please#strategy-language-types-supported).
 2. **Seed the manifest** with the version that is released today (see [Seed the version](#seed-the-version)).
-3. **Caller.** Copy [`examples/release-caller.yml`](../examples/release-caller.yml) to
+3. **Runner variable.** Set the repository variable `CI_RUNS_ON` to a JSON label list such as
+   `["self-hosted","linux"]`. Nothing falls back to a GitHub-hosted runner.
+4. **Caller.** Copy [`examples/release-caller.yml`](../examples/release-caller.yml) to
    `.github/workflows/release.yml` and pin `uses:` to one reviewed commit SHA of this repository.
    Replace the placeholder `publish` job with your own, keeping `needs: release` and the `if:`.
-4. **Settings.** Under Settings, Actions, General, allow GitHub Actions to create and approve pull
+5. **Settings.** Under Settings, Actions, General, allow GitHub Actions to create and approve pull
    requests (needed when the release PR is opened with the default token). Set up the
    [token](#the-release-pr-and-required-checks) so the release PR runs the required checks.
-5. The release PR's title is `chore(main): release <version>`, which passes the Conventional Commits
-   [PR-title check](../README.md#pr-title-check-pr-titleyml).
+6. The release PR's title is `chore(main): release <version>` for a single package and
+   `chore: release main` for a monorepo's grouped PR; both pass the Conventional Commits
+   [PR-title check](../README.md#pr-title-check-pr-titleyml) (checked against `pr-title.yml`'s script).
+   With `separate-pull-requests` each title carries the package, for example `chore(main): release my-api 1.2.3`.
 
 ### The workflow's interface
 
 | Input | Default | Meaning |
 |---|---|---|
-| `runs-on` | `"ubuntu-latest"` | **JSON** label or label array, e.g. `'["self-hosted","linux"]'`. Pass `${{ vars.CI_RUNS_ON \|\| '"ubuntu-latest"' }}` like the other callers |
+| `runs-on` | **required** | **JSON** label or label array, e.g. `'["self-hosted","linux"]'`. Pass `${{ vars.CI_RUNS_ON }}`; there is no GitHub-hosted fallback, so an unset variable fails the run visibly |
 | `config-file` | `release-please-config.json` | Path of the config in the caller's repository |
 | `manifest-file` | `.release-please-manifest.json` | Path of the manifest |
 | `target-branch` | empty | Branch for the release PR. Empty detects the default branch |
@@ -75,8 +79,9 @@ Outputs are strings: compare with `== 'true'`.
 The job holds `contents: write`, `pull-requests: write` and `issues: write` (the tag and release, the
 release PR, its labels) and nothing else. A called workflow cannot hold more than its caller grants, so
 the caller's `release` job grants the same three. The workflow does no checkout and runs no repository
-code; the third-party action is pinned by commit SHA. It refuses to run from a `pull_request` or
-`pull_request_target` event, so the token never reaches code from a pull request. The action runs on
+code; the third-party action is pinned by commit SHA. It runs only from `push`, `workflow_dispatch` and
+`schedule` and refuses every other event (`pull_request`, `pull_request_target`, `workflow_run`,
+`issue_comment`, ...), so the token never reaches code a stranger can influence. The action runs on
 node24, so a self-hosted runner needs a runner release that supports node24 actions.
 
 ## Gate publish and deploy on the outputs
@@ -95,8 +100,19 @@ runs), so such a workflow stays silent. Make the job part of the release workflo
           ref: ${{ needs.release.outputs.sha }}   # the tagged commit, not whatever main is by now
 ```
 
+Never put `releases`, `tag-name` or any release note into a `run:` script with `${{ }}`: the notes are
+commit text, so that is shell injection. Pass them through `env:` and read the variable, as the example
+callers do.
+
 Check out `outputs.sha`: `main` may have moved on by the time the job starts. When a job is skipped
 because nothing was released, a `ci-ok`-style gate that `needs` it must treat `skipped` as a pass.
+
+**Retrying.** If the release job succeeded and only `publish` failed, open the original run and choose
+"Re-run failed jobs": the release job's outputs are kept. A new run (or `workflow_dispatch`) finds
+nothing left to release, so `release-created` is `'false'` and `publish` is skipped. The caller
+serialises runs per branch and never cancels one in progress; GitHub keeps only one queued run, so an
+older queued run can be replaced by a newer one, which is safe because release-please reads the
+repository's state, not the event.
 
 If you give the release a `token`, the tag push also starts any `on: push: tags` workflow. Keep only
 one publish path: delete the old tag-triggered workflow when you migrate, or the wheel is published twice.
@@ -124,9 +140,9 @@ The secret is optional on purpose. Without it the action falls back to `GITHUB_T
   start workflows. Never merge past red or missing required checks with `--admin`.
 - the tag and release still work, and so do the gated jobs, because they are part of the same run.
 
-The workflow only receives the token from `push`, `workflow_dispatch` or `schedule` runs, so the token
-is not exposed to fork pull requests (a fork's `pull_request` run gets no repository secrets, and the
-workflow also refuses that event).
+The workflow accepts only `push`, `workflow_dispatch` and `schedule` runs, so the token is not exposed
+to fork pull requests (a fork's `pull_request` run gets no repository secrets, and the workflow also
+refuses that event and every other one).
 
 ## Python with uv
 
