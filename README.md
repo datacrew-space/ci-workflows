@@ -9,6 +9,9 @@ Also here: the public-repo **guards** ([docs/guards.md](docs/guards.md)) and **P
 projects**, a reusable lint and test workflow plus base pre-commit and ruff configs
 ([docs/python-ci.md](docs/python-ci.md), scaffold in [`examples/python-uv-repo/`](examples/python-uv-repo)).
 
+A shared **Renovate preset** bumps a consumer's `uses`, `tooling-ref` and pre-commit `rev` pins to one commit
+in one pull request ([docs/renovate.md](docs/renovate.md)).
+
 And four **docs hooks** for repositories that publish documentation: internal references, links to
 private trackers, Python samples whose imports don't resolve, and a missing LF `.gitattributes`
 ([docs/docs-hooks.md](docs/docs-hooks.md)).

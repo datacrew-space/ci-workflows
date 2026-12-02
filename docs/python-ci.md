@@ -150,6 +150,10 @@ your repository with your token. Updating is one reviewed change per repository,
 places. While this repository's own pull request is open, a consumer may pin the pull request's head
 commit; bump it to the merged commit afterwards.
 
+To have Renovate bump all the pins together (`uses`, `tooling-ref` and the pre-commit `rev`), extend the
+shared preset; see [renovate.md](renovate.md). When a bump changes `configs/ruff-base.toml`, the lint
+job's copy check fails until you copy the new file over yours.
+
 ## Pre-commit
 
 pre-commit cannot include another file, so `configs/python-pre-commit.yaml` is a scaffold you copy and
