@@ -1,0 +1,133 @@
+name: Release (reusable)
+
+# Wraps release-please (manifest mode). Merging Conventional Commit PRs to the default branch keeps a
+# standing release PR up to date with the next semver version and changelog; merging that PR creates
+# the tag and the GitHub release. Call it from a thin workflow on `push` to the default branch; see
+# docs/release.md and examples/release-caller.yml.
+#
+# GATE PUBLISH AND DEPLOY ON THE OUTPUTS, NEVER ON A TAG-PUSH TRIGGER. A tag or release created with
+# the default GITHUB_TOKEN starts no other workflow (GitHub's rule against recursive runs), so a
+# workflow on `push: tags` or `release: published` stays silent. The caller instead adds a job that
+# `needs` this call and runs `if: needs.<call>.outputs.release-created == 'true'`; it runs in the same
+# workflow run that created the release.
+#
+# Token: the optional secret `token` lets the release PR start the repository's required checks (a
+# PR opened with GITHUB_TOKEN gets none). Without it the action uses the job's GITHUB_TOKEN and the
+# limitation applies; docs/release.md says what to do then. Call this only from `push`,
+# `workflow_dispatch` or `schedule`: any other event is refused below, so the token is never
+# handed to code from a pull request or an event a stranger can cause.
+#
+# Version rules live in the repository's release-please-config.json (the pre-1.0 switches
+# `bump-minor-pre-major` and `bump-patch-for-minor-pre-major` are config keys, not inputs here), and the
+# last released version in .release-please-manifest.json. No checkout is needed: release-please reads
+# and writes through the API. The action runs on node24, so a self-hosted runner needs a runner
+# release that supports node24 actions.
+#
+# Runner: `runs-on` is required and is a JSON string (a label or an array of labels), because
+# `workflow_call` inputs cannot be arrays. Callers pass the repository variable, e.g.
+# `runs-on: ${{ vars.CI_RUNS_ON }}` (`["self-hosted","linux"]`). There is no GitHub-hosted fallback: an
+# unset variable fails the run visibly instead of moving CI to a runner it was not meant for.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: >-
+          Runner as a JSON string: a label or an array of labels, e.g. '["self-hosted","linux"]'.
+          Required: pass the repository variable CI_RUNS_ON.
+        type: string
+        required: true
+      config-file:
+        description: Path of the release-please config in the caller's repository.
+        type: string
+        default: release-please-config.json
+      manifest-file:
+        description: Path of the release-please manifest (last released versions) in the caller's repository.
+        type: string
+        default: .release-please-manifest.json
+      target-branch:
+        description: Branch to open the release PR against. Empty detects the repository's default branch.
+        type: string
+        default: ""
+    secrets:
+      token:
+        description: >-
+          Optional token (a fine-grained PAT or similar with contents, pull requests and issues write)
+          used instead of GITHUB_TOKEN, so the release PR and its tag start other workflows, such as the
+          required checks. Never pass it to a pull_request caller. Empty falls back to GITHUB_TOKEN.
+        required: false
+    outputs:
+      releases-created:
+        description: "'true' when any release was created in this run, else 'false'."
+        value: ${{ jobs.release.outputs.releases-created }}
+      paths-released:
+        description: JSON array of the package paths that were released ('[]' when none; '["."]' for a root package).
+        value: ${{ jobs.release.outputs.paths-released }}
+      releases:
+        description: >-
+          JSON object of every output the action set, keyed as the action names them: '<path>--tag_name',
+          '<path>--version', '<path>--release_created', '<path>--sha' and so on, for each package path
+          (use this for a monorepo). It includes the release notes ('<path>--body').
+        value: ${{ jobs.release.outputs.releases }}
+      release-created:
+        description: "'true' when the root package ('.') was released in this run, else 'false'."
+        value: ${{ jobs.release.outputs.release-created }}
+      tag-name:
+        description: Tag of the root package release, for example v1.2.3. Empty when it was not released.
+        value: ${{ jobs.release.outputs.tag-name }}
+      version:
+        description: Version of the root package release, for example 1.2.3. Empty when it was not released.
+        value: ${{ jobs.release.outputs.version }}
+      sha:
+        description: Commit the root package release was tagged at. Check this out in the gated job.
+        value: ${{ jobs.release.outputs.sha }}
+      html-url:
+        description: URL of the root package's GitHub release. Empty when it was not released.
+        value: ${{ jobs.release.outputs.html-url }}
+      prs-created:
+        description: "'true' when a release PR was created or updated in this run."
+        value: ${{ jobs.release.outputs.prs-created }}
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    # release-please creates the tag and release (contents), opens and updates the release PR (pull
+    # requests) and labels it (issues). With a `token` secret these scopes belong to that token instead.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      releases-created: ${{ steps.release.outputs.releases_created || 'false' }}
+      paths-released: ${{ steps.release.outputs.paths_released || '[]' }}
+      releases: ${{ toJSON(steps.release.outputs) }}
+      release-created: ${{ steps.release.outputs.release_created || 'false' }}
+      tag-name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
+      html-url: ${{ steps.release.outputs.html_url }}
+      prs-created: ${{ steps.release.outputs.prs_created || 'false' }}
+    steps:
+      - name: Allow only push, workflow_dispatch and schedule
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          case "$EVENT_NAME" in
+            push|workflow_dispatch|schedule) ;;
+            *)
+              echo "::error::Call the release workflow only from push, workflow_dispatch or schedule."
+              exit 1
+              ;;
+          esac
+      - name: release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.token || github.token }}
+          config-file: ${{ inputs.config-file }}
+          manifest-file: ${{ inputs.manifest-file }}
+          target-branch: ${{ inputs.target-branch }}

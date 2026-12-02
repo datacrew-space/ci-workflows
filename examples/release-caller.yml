@@ -1,0 +1,72 @@
+# Caller for the reusable release workflow (release-please). Copy to .github/workflows/release.yml, pin
+# `uses:` to a reviewed commit SHA of datacrew-space/ci-workflows, then add release-please-config.json
+# and .release-please-manifest.json from examples/release-please/ (see docs/release.md).
+#
+# Publish and deploy are jobs that `need` the release job and run only when it created a release. They
+# run in the same workflow run, so they do not depend on a tag-push trigger (a tag made with the
+# default GITHUB_TOKEN starts no workflow). Do not also keep an `on: push: tags` publish workflow: with
+# a RELEASE_PLEASE_TOKEN it would start as well and publish twice.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  # Manual run, for example to refresh the release PR. It does NOT retry a failed publish: once the
+  # release exists, a new run finds nothing to release and skips the publish job. To retry a failed
+  # publish, open the original run and choose "Re-run failed jobs"; the release job's outputs are kept.
+  workflow_dispatch:
+
+# One release run at a time per branch, and a run in progress is never cancelled (that could leave a
+# tag without its release). GitHub keeps only one queued run, so an older queued run can be replaced
+# by a newer one; that is safe, because release-please reads the repository's state, not the event.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    uses: datacrew-space/ci-workflows/.github/workflows/release.yml@<commit-sha>
+    # What release-please needs: the tag and release (contents), the release PR (pull-requests) and
+    # its labels (issues). A job of a called workflow cannot hold more than the caller grants.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    with:
+      runs-on: ${{ vars.CI_RUNS_ON }}
+    secrets:
+      # Optional. A fine-grained token (contents, pull requests and issues: write) makes the release PR
+      # start the required checks. Unset, the release PR gets no checks; see docs/release.md.
+      token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+  # Replace the steps with the repository's own build, contract check, publish or deploy. The job runs
+  # only when this run created a release, and checks out the tagged commit.
+  publish:
+    needs: release
+    if: needs.release.outputs.release-created == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - name: Check the released version matches the project
+        env:
+          TAG: ${{ needs.release.outputs.tag-name }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Python uv project: the version release-please just wrote to pyproject.toml.
+          project="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+          if [ "$project" != "$VERSION" ] || [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag ${TAG}, release version ${VERSION} and pyproject.toml ${project} disagree."
+            exit 1
+          fi
+          echo "Releasing ${TAG}."
+      # - name: Build, test the contract, publish
+      #   run: ...
