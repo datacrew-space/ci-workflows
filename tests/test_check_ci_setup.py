@@ -17,7 +17,7 @@ SHA = "b" * 40
 REVIEWER = "ci-code-reviewer[bot]"
 SENTINEL = "https://sentinel-host.example.invalid"
 
-# FAIL is a comma list of the calls that fail with HTTP 500: secrets, variables, repo, caller, pulls, reviews.
+# FAIL is a comma list of the calls that fail with HTTP 500: secrets, variables, repo, list, caller, pulls, reviews.
 GH_STUB = r"""#!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 fails() { case ",${STUB_FAIL:-}," in *",$1,"*) echo "HTTP 500: server error" >&2; exit 1 ;; esac; }
@@ -32,10 +32,17 @@ esac
 if [ "$1" = api ]; then
   case "$2" in
     repos/o/r) fails repo; echo main; exit 0 ;;
-    repos/o/r/contents/.github/workflows/claude-code-review.yml*)
+    repos/o/r/contents/.github/workflows\?*)
+      fails list
+      if [ -n "${STUB_WF_LIST+x}" ]; then for n in $STUB_WF_LIST; do echo "$n"; done
+      elif [ -f "$STUB_CALLER" ]; then echo claude-code-review.yml; fi
+      exit 0 ;;
+    repos/o/r/contents/.github/workflows/*)
       fails caller
-      [ -f "$STUB_CALLER" ] || not_found
-      base64 < "$STUB_CALLER"; exit 0 ;;
+      p="${2#repos/o/r/contents/.github/workflows/}"; p="${p%%\?*}"
+      if [ -n "${STUB_WFDIR:-}" ] && [ -f "$STUB_WFDIR/$p" ]; then base64 < "$STUB_WFDIR/$p"; exit 0; fi
+      if [ "$p" = claude-code-review.yml ] && [ -f "$STUB_CALLER" ]; then base64 < "$STUB_CALLER"; exit 0; fi
+      not_found ;;
     repos/o/r/contents/*)
       p="${2#repos/o/r/contents/}"; p="${p%%\?*}"
       case " ${STUB_PROMPTS:-} " in *" $p "*) echo "$p"; exit 0 ;; esac
@@ -80,6 +87,8 @@ def check(tmp_path):
     log = stub / "calls.log"
     log.write_text("", encoding="utf-8")
     caller = stub / "caller.yml"
+    wfdir = stub / "wf"
+    wfdir.mkdir()
 
     def go(*, caller_body: str | None = None, fail: str = "", review_login: str = REVIEWER, args=("o/r",), extra_env=None, **over):
         cfg = {**GOOD, **over}
@@ -97,11 +106,15 @@ def check(tmp_path):
             STUB_REVIEW_PR=cfg["review_pr"],
             STUB_REVIEW_LOGIN=review_login,
             STUB_FAIL=fail,
+            STUB_WFDIR=wfdir.as_posix(),
         )
         env.update(extra_env or {})
         proc = subprocess.run(["bash", str(CHECK), *args], capture_output=True, env=env, timeout=60, check=False)
         return proc.returncode, proc.stdout.decode(errors="replace"), proc.stderr.decode(errors="replace")
 
+    go.workflows = lambda files: [
+        (wfdir / name).write_text(body, encoding="utf-8", newline="\n") for name, body in files.items()
+    ] and ",".join(files)
     go.calls = lambda: log.read_text(encoding="utf-8")
     return go
 
@@ -290,3 +303,54 @@ def test_a_bad_repository_argument_is_refused_before_any_call(check, arg):
     assert code == 2
     assert "usage" in err
     assert check.calls() == ""
+
+
+REUSABLE_ONLY = "name: reusable\non:\n  workflow_call:\njobs:\n  review:\n    runs-on: ubuntu-latest\n"
+LOCAL_CALLER = "on: pull_request\njobs:\n  r:\n    uses: ./.github/workflows/claude-code-review.yml\n"
+
+
+def test_a_caller_with_another_file_name_is_found(check):
+    names = check.workflows({"review.yml": caller_text(), "claude-code-review.yml": REUSABLE_ONLY, "ci.yml": "on: push\n"})
+    code, out, err = check(extra_env={"STUB_WF_LIST": "ci.yml claude-code-review.yml review.yml"})
+    assert code == 0, out + err
+    assert status_of(out, "caller .github") == "PASS" and "review.yml" in out
+    assert status_of(out, "uses ref equals tooling-ref") == "PASS"
+    assert status_of(out, "ref pinned") == "PASS"
+    assert names
+
+
+def test_the_reusable_workflow_itself_is_not_taken_for_the_caller(check):
+    check.workflows({"claude-code-review.yml": REUSABLE_ONLY, "ci.yml": "on: push\n"})
+    code, out, _ = check(extra_env={"STUB_WF_LIST": "claude-code-review.yml ci.yml"})
+    assert code == 1
+    assert status_of(out, "caller .github") == "MISSING"
+    assert status_of(out, "uses ref equals tooling-ref") == "MISSING"
+
+
+def test_workflows_that_do_not_call_it_are_missing(check):
+    check.workflows({"ci.yml": "on: push\n"})
+    code, out, _ = check(extra_env={"STUB_WF_LIST": "ci.yml"})
+    assert code == 1 and status_of(out, "caller .github") == "MISSING"
+
+
+def test_a_failed_workflow_listing_is_unknown(check):
+    code, out, _ = check(caller_body=caller_text(), fail="list")
+    assert code == 1
+    assert status_of(out, "caller .github") == "UNKNOWN"
+    assert status_of(out, "uses ref equals tooling-ref") == "UNKNOWN"
+
+
+def test_a_call_only_in_a_comment_is_not_a_caller(check):
+    commented = "# uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@" + SHA + "\non: push\n"
+    check.workflows({"review.yml": commented})
+    code, out, _ = check(extra_env={"STUB_WF_LIST": "review.yml"})
+    assert code == 1 and status_of(out, "caller .github") == "MISSING"
+
+
+def test_a_local_call_has_no_ref_to_pin_and_is_not_missing(check):
+    check.workflows({"review.yml": LOCAL_CALLER})
+    code, out, err = check(extra_env={"STUB_WF_LIST": "review.yml"})
+    assert code == 0, out + err
+    assert status_of(out, "caller .github") == "PASS"
+    assert status_of(out, "uses ref equals tooling-ref") == "INFO"
+    assert status_of(out, "ref pinned") == "INFO"

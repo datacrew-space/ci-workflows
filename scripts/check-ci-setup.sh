@@ -23,7 +23,7 @@ if ! command -v gh >/dev/null 2>&1; then
 fi
 
 REVIEWER_LOGIN="${CI_REVIEWER_LOGIN:-ci-code-reviewer[bot]}"
-CALLER_PATH=".github/workflows/claude-code-review.yml"
+DEFAULT_CALLER="claude-code-review.yml"   # tried first; any file name works if it calls the reusable workflow
 DEFAULT_REVIEWER_PROMPT=".agents/agents/code-reviewer.md"
 DEFAULT_RESPONDER_PROMPT=".agents/agents/review-responder.md"
 FAILED=0
@@ -101,34 +101,55 @@ else
 fi
 
 # ── the caller on the default branch ─────────────────────────────────────
+# The caller is the workflow file with an uncommented `uses: ...claude-code-review.yml@REF` line. Its
+# file name is free: list .github/workflows and read each file (the default name first).
 CALLER=""
+CALLER_NAME=""
 CALLER_STATE=unknown   # present | absent | unknown
+CALL_RE='^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml([@[:space:]]|$)'
+strip_comments() { grep -v '^[[:space:]]*#' <<<"$1" | sed 's/[[:space:]]#.*$//'; }
+CALLER_ITEM="caller .github/workflows"
 gh_try api "repos/$REPO" --jq .default_branch
 if (( RC != 0 )) || [[ -z "$OUT" ]]; then
-  report UNKNOWN "caller $CALLER_PATH" "could not read the default branch" required
+  report UNKNOWN "$CALLER_ITEM" "could not read the default branch" required
   BRANCH=""
 else
   BRANCH="$OUT"
-  gh_try api "repos/$REPO/contents/$CALLER_PATH?ref=$BRANCH" --jq .content
-  if (( RC == 0 )); then
-    CALLER="$(base64 -d <<<"$OUT" 2>/dev/null || true)"
-    if [[ -n "$CALLER" ]]; then
-      CALLER_STATE=present
-      report PASS "caller $CALLER_PATH" "on $BRANCH" required
-    else
-      report UNKNOWN "caller $CALLER_PATH" "could not decode it" required
-    fi
-  elif not_found; then
-    CALLER_STATE=absent
-    report MISSING "caller $CALLER_PATH" "not on $BRANCH: merge it" required
+  gh_try api "repos/$REPO/contents/.github/workflows?ref=$BRANCH" --jq '.[].name'
+  if (( RC != 0 )) && ! not_found; then
+    report UNKNOWN "$CALLER_ITEM" "could not list the workflows" required
   else
-    report UNKNOWN "caller $CALLER_PATH" "could not read it" required
+    NAMES=""
+    if (( RC == 0 )); then NAMES="$OUT"; fi
+    ORDERED="$(grep -Fx "$DEFAULT_CALLER" <<<"$NAMES" || true)"$'\n'"$(grep -E '\.ya?ml$' <<<"$NAMES" | grep -Fvx "$DEFAULT_CALLER" || true)"
+    READ_FAILED=0
+    while IFS= read -r name; do
+      [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || continue
+      gh_try api "repos/$REPO/contents/.github/workflows/$name?ref=$BRANCH" --jq .content
+      if (( RC != 0 )); then READ_FAILED=1; continue; fi
+      body="$(base64 -d <<<"$OUT" 2>/dev/null || true)"
+      if [[ -z "$body" ]]; then READ_FAILED=1; continue; fi
+      if grep -Eq "$CALL_RE" <<<"$(strip_comments "$body")"; then
+        CALLER="$body"; CALLER_NAME="$name"; break
+      fi
+    done <<<"$ORDERED"
+    if [[ -n "$CALLER_NAME" ]]; then
+      CALLER_STATE=present
+      report PASS "$CALLER_ITEM/$CALLER_NAME" "on $BRANCH" required
+    elif (( READ_FAILED )); then
+      report UNKNOWN "$CALLER_ITEM" "could not read a workflow file" required
+    else
+      CALLER_STATE=absent
+      report MISSING "$CALLER_ITEM" "no workflow on $BRANCH has a uses: ...claude-code-review.yml@REF line: merge the caller" required
+    fi
   fi
 fi
 
 # Lines of the caller with comments removed, so a commented example is never read as the setting.
-CODE="$(grep -v '^[[:space:]]*#' <<<"$CALLER" | sed 's/[[:space:]]#.*$//')"
-USES_REF="$(sed -nE 's/^[[:space:]]*uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml@([^[:space:]]+).*$/\1/p' <<<"$CODE" | head -n1)"
+CODE="$(strip_comments "$CALLER")"
+USES_REF="$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml@([^[:space:]]+).*$/\2/p' <<<"$CODE" | head -n1)"
+LOCAL_CALL=0
+if [[ -z "$USES_REF" ]] && grep -Eq '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*\./[^[:space:]]*claude-code-review\.yml' <<<"$CODE"; then LOCAL_CALL=1; fi
 TOOLING_REF="$(sed -nE 's/^[[:space:]]*tooling-ref:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' <<<"$CODE" | head -n1)"
 
 caller_item() { # ITEM  (the status when the caller itself is absent or unknown)
@@ -141,14 +162,19 @@ if [[ "$CALLER_STATE" != present ]]; then
   caller_item "uses ref equals tooling-ref"
   caller_item "ref pinned to a 40-hex commit SHA"
 else
-  if [[ -z "$USES_REF" || -z "$TOOLING_REF" ]]; then
+  if (( LOCAL_CALL )); then
+    report INFO "uses ref equals tooling-ref" "local ./ call: no ref to pin"
+    report INFO "ref pinned to a 40-hex commit SHA" "local ./ call: no ref to pin"
+  elif [[ -z "$USES_REF" || -z "$TOOLING_REF" ]]; then
     report MISSING "uses ref equals tooling-ref" "the caller has no uses: ...claude-code-review.yml@REF or no tooling-ref" required
   elif [[ "$USES_REF" == "$TOOLING_REF" ]]; then
     report PASS "uses ref equals tooling-ref" "" required
   else
     report MISSING "uses ref equals tooling-ref" "the two differ: bump them together" required
   fi
-  if [[ "$USES_REF" =~ ^[0-9a-f]{40}$ && "$TOOLING_REF" =~ ^[0-9a-f]{40}$ ]]; then
+  if (( LOCAL_CALL )); then
+    :
+  elif [[ "$USES_REF" =~ ^[0-9a-f]{40}$ && "$TOOLING_REF" =~ ^[0-9a-f]{40}$ ]]; then
     report PASS "ref pinned to a 40-hex commit SHA" "" required
   else
     report MISSING "ref pinned to a 40-hex commit SHA" "a branch or tag can move under you" required
