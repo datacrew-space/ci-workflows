@@ -1,4 +1,4 @@
-name: Claude Code Review (reusable)
+name: DataCrew CI review (reusable)
 
 # A reusable workflow: call it from a thin per-repo workflow (see README.md). It runs the repo's
 # code-reviewer agent on a pull request and, after a round-1 `changes-requested`, its
@@ -264,6 +264,7 @@ jobs:
           fi
 
   claude-review:
+    name: datacrew-ci-review
     needs: gate
     # Opt-in belongs to the caller (gate the calling job). Not drafts, and never fork PRs: this runs
     # with a token. Not when the gate found a finished verdict for this head.

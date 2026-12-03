@@ -1,4 +1,4 @@
-name: Claude Code Review
+name: DataCrew CI review
 
 # Copy to .github/workflows/claude-code-review.yml in a repository that should use the review loop.
 # Replace <COMMIT_SHA>. The Infisical coordinates are yours, not this repository's: set them once as the
