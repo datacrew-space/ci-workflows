@@ -6,7 +6,7 @@ agent, status report). `README.md` explains usage; the header of
 
 ## Upstream
 
-This repo is the root of the chain `homestead -> app-blog -> app-baseline -> ci-workflows`: it has nothing upstream. Every other repo checks here before it writes its own CI workflow, review step or lint config, and reads `GLOSSARY.md` for the terms (Claude code-review loop, `ci-ok`) it must use as written. The chain is declared in each repo's `.agents/upstream.yaml`.
+This repo is the root of the chain `homestead -> crew-blog -> app-baseline -> ci-workflows`: it has nothing upstream. Every other repo checks here before it writes its own CI workflow, review step or lint config, and reads `GLOSSARY.md` for the terms (Claude code-review loop, `ci-ok`) it must use as written. The chain is declared in each repo's `.agents/upstream.yaml`.
 
 If a downstream repo needs a CI primitive that every downstream will want, it belongs here, not copied into the downstream repo.
 
