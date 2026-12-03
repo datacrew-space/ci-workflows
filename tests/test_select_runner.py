@@ -1,0 +1,236 @@
+"""select-runner.yml picks self-hosted only for a private repository and trusted accounts.
+
+The shipped script is run for real as a subprocess with the environment the workflow gives it. Each
+condition is broken on its own, so dropping any one of them from the script fails a test.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "select-runner.yml"
+CALLER = ROOT / "examples" / "select-runner-caller.yml"
+SCRIPT = ROOT / "scripts" / "select_runner.py"
+
+HOSTED = '"ubuntu-latest"'
+SELF = '["self-hosted", "linux"]'
+
+TRUSTED_PUSH = {
+    "EVENT_NAME": "push",
+    "ACTOR": "trusted-user",
+    "TRIGGERING_ACTOR": "trusted-user",
+    "REPO_VISIBILITY": "private",
+    "REPO": "org/repo",
+    "PR_AUTHOR": "",
+    "PR_HEAD_REPO": "",
+    "TRUSTED_RUNS_ON": '["self-hosted","linux"]',
+    "TRUSTED_ACTORS": '["trusted-user"]',
+}
+TRUSTED_PR = {
+    **TRUSTED_PUSH,
+    "EVENT_NAME": "pull_request",
+    "PR_AUTHOR": "trusted-user",
+    "PR_HEAD_REPO": "org/repo",
+}
+
+
+def run(tmp_path: Path, env: dict[str, str]) -> tuple[str, str]:
+    """(runs-on written to GITHUB_OUTPUT, stdout) from the real script."""
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    base = {k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT")}
+    done = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT)],
+        env={**base, **env, "GITHUB_OUTPUT": str(out)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 and lines[0].startswith("runs-on="), lines
+    return lines[0].removeprefix("runs-on="), done.stdout
+
+
+def test_everything_trusted_push_is_self_hosted(tmp_path):
+    assert run(tmp_path, TRUSTED_PUSH)[0] == SELF
+
+
+def test_everything_trusted_pull_request_is_self_hosted(tmp_path):
+    assert run(tmp_path, TRUSTED_PR)[0] == SELF
+
+
+def test_workflow_dispatch_is_self_hosted(tmp_path):
+    assert run(tmp_path, {**TRUSTED_PUSH, "EVENT_NAME": "workflow_dispatch"})[0] == SELF
+
+
+def test_a_string_label_is_passed_through(tmp_path):
+    assert run(tmp_path, {**TRUSTED_PUSH, "TRUSTED_RUNS_ON": '"my-runner"'})[0] == '"my-runner"'
+
+
+def test_logins_compare_case_insensitively(tmp_path):
+    env = {**TRUSTED_PR, "ACTOR": "Trusted-User", "TRIGGERING_ACTOR": "TRUSTED-USER", "PR_AUTHOR": "trusted-USER"}
+    assert run(tmp_path, {**env, "PR_HEAD_REPO": "ORG/Repo"})[0] == SELF
+
+
+CASES = {
+    "public repository": {**TRUSTED_PR, "REPO_VISIBILITY": "public"},
+    "internal repository": {**TRUSTED_PR, "REPO_VISIBILITY": "internal"},
+    "missing visibility": {**TRUSTED_PR, "REPO_VISIBILITY": ""},
+    "visibility only close to private": {**TRUSTED_PR, "REPO_VISIBILITY": "Private"},
+    "no label": {**TRUSTED_PR, "TRUSTED_RUNS_ON": ""},
+    "event pull_request_target": {**TRUSTED_PR, "EVENT_NAME": "pull_request_target"},
+    "event schedule": {**TRUSTED_PUSH, "EVENT_NAME": "schedule"},
+    "event issue_comment": {**TRUSTED_PUSH, "EVENT_NAME": "issue_comment"},
+    "missing event": {**TRUSTED_PUSH, "EVENT_NAME": ""},
+    "actor outside the list": {**TRUSTED_PR, "ACTOR": "outsider"},
+    "re-run by an outsider": {**TRUSTED_PR, "TRIGGERING_ACTOR": "outsider"},
+    "missing actor": {**TRUSTED_PR, "ACTOR": ""},
+    "missing triggering actor": {**TRUSTED_PR, "TRIGGERING_ACTOR": ""},
+    "bot author": {**TRUSTED_PR, "PR_AUTHOR": "some-app[bot]"},
+    "missing author": {**TRUSTED_PR, "PR_AUTHOR": ""},
+    "fork pull request": {**TRUSTED_PR, "PR_HEAD_REPO": "outsider/repo"},
+    "deleted fork (no head repository)": {**TRUSTED_PR, "PR_HEAD_REPO": ""},
+    "empty trusted list": {**TRUSTED_PR, "TRUSTED_ACTORS": "[]"},
+    "missing trusted list": {k: v for k, v in TRUSTED_PR.items() if k != "TRUSTED_ACTORS"},
+}
+
+
+@pytest.mark.parametrize("env", CASES.values(), ids=CASES.keys())
+def test_each_failing_condition_alone_gives_hosted(tmp_path, env):
+    assert run(tmp_path, env)[0] == HOSTED
+
+
+def test_an_untrusted_pr_author_does_not_matter_for_a_push(tmp_path):
+    # PR fields apply only to the pull_request event.
+    assert run(tmp_path, {**TRUSTED_PUSH, "PR_AUTHOR": "outsider", "PR_HEAD_REPO": "x/y"})[0] == SELF
+
+
+BAD_LABELS = {
+    "malformed json": "[self-hosted",
+    "plain text": "self-hosted",
+    "number": "3",
+    "object": '{"group":"g"}',
+    "empty list": "[]",
+    "list with a number": '["self-hosted", 1]',
+    "list with an empty string": '["self-hosted", ""]',
+    "empty string": '""',
+    "null": "null",
+}
+
+
+@pytest.mark.parametrize("label", BAD_LABELS.values(), ids=BAD_LABELS.keys())
+def test_an_invalid_label_gives_hosted(tmp_path, label):
+    assert run(tmp_path, {**TRUSTED_PR, "TRUSTED_RUNS_ON": label})[0] == HOSTED
+
+
+BAD_ACTORS = {
+    "malformed json": '["trusted-user"',
+    "plain string": "trusted-user",
+    "object": '{"trusted-user": true}',
+    "list with a number": '["trusted-user", 1]',
+}
+
+
+@pytest.mark.parametrize("actors", BAD_ACTORS.values(), ids=BAD_ACTORS.keys())
+def test_a_malformed_trusted_list_gives_hosted(tmp_path, actors):
+    assert run(tmp_path, {**TRUSTED_PR, "TRUSTED_ACTORS": actors})[0] == HOSTED
+
+
+def test_the_output_is_one_line_even_for_a_label_with_a_newline(tmp_path):
+    answer, _ = run(tmp_path, {**TRUSTED_PUSH, "TRUSTED_RUNS_ON": json.dumps(["a\nruns-on=evil"])})
+    assert json.loads(answer) == ["a\nruns-on=evil"]  # run() already asserted a single output line
+
+
+def test_actor_and_pull_request_values_are_never_printed(tmp_path):
+    secret = "Distinctive-Login-123"
+    for env in (
+        {**TRUSTED_PR, "ACTOR": secret, "PR_AUTHOR": secret, "PR_HEAD_REPO": secret + "/repo"},
+        {**TRUSTED_PR, "ACTOR": secret, "TRUSTED_ACTORS": json.dumps([secret])},
+    ):
+        _, stdout = run(tmp_path, env)
+        assert secret.casefold() not in stdout.casefold()
+
+
+def test_without_github_output_it_prints_the_answer():
+    done = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT)],
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0
+    assert f"runs-on={HOSTED}" in done.stdout
+
+
+# --- Structure -----------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def doc() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def test_it_is_a_reusable_workflow_with_the_documented_interface(doc):
+    call = doc[True]["workflow_call"]  # PyYAML reads the key `on` as True
+    assert call["inputs"]["trusted-runs-on"]["default"] == ""
+    assert call["inputs"]["trusted-actors"]["default"] == "[]"
+    assert call["outputs"]["runs-on"]["value"] == "${{ jobs.select.outputs.runs-on }}"
+
+
+def test_the_selector_runs_hosted_with_minimal_permissions_and_a_timeout(doc):
+    assert doc["permissions"] == {}
+    job = doc["jobs"]["select"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "read"}
+    assert job["timeout-minutes"] <= 10
+    assert job["outputs"]["runs-on"] == "${{ steps.pick.outputs.runs-on }}"
+
+
+def test_untrusted_values_reach_the_script_only_through_env(doc):
+    steps = doc["jobs"]["select"]["steps"]
+    pick = next(s for s in steps if s.get("id") == "pick")
+    for untrusted in ("github.actor", "github.triggering_actor", "pull_request.user.login", "head.repo.full_name"):
+        assert untrusted in " ".join(pick["env"].values())
+    for step in steps:
+        assert "${{" not in step.get("run", ""), "no expression may be interpolated into a script"
+    assert pick["run"].strip() == "python3 -I ci-tooling/scripts/select_runner.py"
+
+
+def test_the_script_is_checked_out_from_tooling_ref_not_the_caller(doc):
+    checkout = doc["jobs"]["select"]["steps"][0]["with"]
+    assert checkout["repository"] == "datacrew-space/ci-workflows"
+    assert checkout["ref"] == "${{ inputs.tooling-ref }}"
+    assert checkout["persist-credentials"] is False
+
+
+def test_the_repository_visibility_is_exact_in_the_env(doc):
+    pick = next(s for s in doc["jobs"]["select"]["steps"] if s.get("id") == "pick")
+    assert pick["env"]["REPO_VISIBILITY"] == "${{ github.event.repository.visibility }}"
+
+
+def test_the_example_gates_ci_ok_on_the_selector_succeeding():
+    jobs = yaml.safe_load(CALLER.read_text(encoding="utf-8"))["jobs"]
+    assert "select-runner.yml@" in jobs["runner"]["uses"]
+    assert jobs["python-ci"]["with"]["runs-on"] == "${{ needs.runner.outputs.runs-on }}"
+    assert jobs["own-job"]["runs-on"] == "${{ fromJSON(needs.runner.outputs.runs-on) }}"
+    gate = jobs["ci-ok"]
+    assert "runner" in gate["needs"] and gate["if"] == "always()"
+    step = gate["steps"][0]
+    assert step["env"]["RUNNER_RESULT"] == "${{ needs.runner.result }}"
+    assert '"$RUNNER_RESULT" != "success"' in step["run"]
+
+
+def test_the_docs_state_the_public_repository_limit():
+    text = (ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8")
+    assert "public repository a pull request can edit this check" in text
+    assert "keeping self-hosted runners off public" in text

@@ -121,6 +121,7 @@ checked out from this repository at `tooling-ref`, never from the repository bei
 | Issue dispatcher | Partly validated live; see below |
 | Ready when green | Validated live once: CI went green on a labelled draft, the PR was marked ready, the label came off and the review loop ran. Stacks not observed |
 | Label-gated auto-merge | Decision script tested against a stand-in `gh`; **never run live**; concurrency question open |
+| Runner selection | Decision script unit-tested; **never run live**; see [`docs/select-runner.md`](docs/select-runner.md) |
 | Letta Code | Decision step tested by running it; **never run live** |
 | PR title check | Check script run against valid, invalid and hostile titles; **never run live** |
 | Release (release-please) | Workflow shape and example configs unit-tested; the `uv.lock` updater run against release-please 17.11.2 on a real lockfile; **never run live** |
