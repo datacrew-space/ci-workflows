@@ -21,18 +21,27 @@ a responder agent may push small fixes to the PR branch, and the PR is reviewed 
 ends **green** (ready to merge) or **red** with a `needs-human` label. See the header of
 [`claude-code-review.yml`](.github/workflows/claude-code-review.yml) for the full flow.
 
-> **Status: unproven end to end.** The scripts and the workflow's structure are covered by tests
-> (`tests/`), but the workflow has not been run against a live repository yet. Do a dry run on a test
-> repository before relying on it. Treat it as v0.
+> **Status: v0, run live in this repository.** The `ci-code-reviewer` App reviews this repository's own
+> pull requests with this loop (for example #103, #107, #108 and #111). The onboarding wizard
+> (`scripts/onboard-review-loop.sh`) has only been run against a stand-in `gh`, never a live
+> repository. The scripts and the workflow's structure are covered by
+> tests (`tests/`). Try it on a test repository before relying on it.
 
 ## Use it from a repository
+
+**Start with the [`set-up-ci-flows`](skills/set-up-ci-flows/SKILL.md) skill.** It is the one path: it names
+each agent and the switch that turns it on, marks which steps an agent or script can do and which only
+the owner can, and ends with a check that a real review happened
+(`scripts/check-ci-setup.sh OWNER/NAME`). Connecting the secrets manager is its own skill,
+[`connect-secrets-manager`](skills/connect-secrets-manager/SKILL.md). The manual list, for reference:
 
 1. Create the three GitHub Apps (`ci-code-reviewer`, `ci-review-responder`, `ci-review-orchestrator`)
    and store their `*_APP_ID` / `*_PRIVATE_KEY` pairs, plus `CLAUDE_CODE_OAUTH_TOKEN`, in your
    Infisical project (see the workflow header for the exact names and folders).
-2. Add the repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a machine identity).
+2. Add the repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a machine identity) and the
+   repo variables `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG`.
 3. Copy [`examples/caller.yml`](examples/caller.yml) to `.github/workflows/claude-code-review.yml`
-   and fill in the placeholders. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
+   and fill in the placeholder. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
 4. Copy the two agent prompts from [`examples/`](examples) to `.agents/agents/` (merge them first: the loop reads them from the base branch) and edit the rules to
    fit the repository. They are templates; the parts marked "CI contract" are read by the workflow.
 5. Set the repository variable `CI_CODE_REVIEWER_ENABLED=true` when you want it on.

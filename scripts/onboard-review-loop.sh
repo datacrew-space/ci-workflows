@@ -175,6 +175,7 @@ set_var() {
   fi
   SKIPPED+=("GitHub variable $name")
   warn "skipped GitHub variable $name, gh not ready; set it later"
+  return 1
 }
 
 # finish clears, then shows a closing summary of everything configured.
@@ -212,8 +213,9 @@ WORKFLOW_REPO="datacrew-space/ci-workflows"
 
 # Placeholders in examples/caller.yml, replaced from the answers.
 PH_SHA='<COMMIT_SHA>'
-PH_DOMAIN='<https://your-infisical-host>'
-PH_SLUG='<your-project-slug>'
+# The Infisical coordinates are repository variables the caller reads (vars.INFISICAL_*), not literals.
+# PH_SLUG is the line after which the optional inputs are added.
+PH_SLUG='infisical-project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}'
 
 APPS=(ci-code-reviewer ci-review-responder ci-review-orchestrator)
 # The workflow matches the responder's bot login and uses its numeric id as the commit author, so
@@ -328,7 +330,7 @@ shopt -u patsub_replacement 2>/dev/null || true
 render_caller() {
   local _caller _slug_block
   _caller="$(<"$EXAMPLES_DIR/caller.yml")"
-  _slug_block="$INFISICAL_PROJECT_SLUG"
+  _slug_block="$PH_SLUG"
   [[ "$INFISICAL_ENV_SLUG" != prod ]] && _slug_block+=$'\n      infisical-env-slug: '"$INFISICAL_ENV_SLUG"
   [[ "$INFISICAL_CLAUDE_PATH" != /claude ]] && _slug_block+=$'\n      infisical-claude-path: '"$INFISICAL_CLAUDE_PATH"
   [[ "$INFISICAL_GITHUB_PATH" != /github ]] && _slug_block+=$'\n      infisical-github-path: '"$INFISICAL_GITHUB_PATH"
@@ -339,7 +341,6 @@ render_caller() {
     _caller="${_caller//"$DEFAULT_RESPONDER_LOGIN[bot]"/$RESPONDER_LOGIN[bot]}"
   fi
   _caller="${_caller//"$PH_SHA"/$COMMIT_SHA}"
-  _caller="${_caller//"$PH_DOMAIN"/$INFISICAL_DOMAIN}"
   _caller="${_caller//"$PH_SLUG"/$_slug_block}"
   printf '%s' "$_caller"
 }
@@ -452,6 +453,10 @@ batch_main() {
   done
   printf '\n'
   note "Wrote files only. Nothing was sent to GitHub: no secret, no variable, no commit, no push."
+  note "The caller reads the Infisical coordinates from repository variables. Set them in each repository (before the"
+  note "enable variable):"
+  note "  gh variable set INFISICAL_DOMAIN --body '$INFISICAL_DOMAIN' --repo OWNER/NAME"
+  note "  gh variable set INFISICAL_PROJECT_SLUG --body '$INFISICAL_PROJECT_SLUG' --repo OWNER/NAME"
   note "In each checkout: edit the two prompts, review the caller, then open a PR. Set the repository secrets"
   note "and the enable variable with the interactive wizard (no arguments), once per repository."
   if (( BATCH_KEPT )); then
@@ -502,12 +507,13 @@ if [[ ! -f "$EXAMPLES_DIR/caller.yml" ]]; then
   warn "examples/caller.yml not found next to this script. Run it from a checkout of $WORKFLOW_REPO."
   exit 1
 fi
-note "Status: the loop is v0 and unproven end to end. Try it on a test repository first."
+note "Status: the review loop has run live in this repository, but this wizard has not been run against a live repository. Try it on a test repository first."
 pause "Continue?"
 
 # ── 2: secret store coordinates ──────────────────────────────────────────
 stage "Secret store (Infisical) coordinates"
-say "The workflow fetches each secret from Infisical at run time. These answers go in the caller workflow."
+say "The workflow fetches each secret from Infisical at run time. The URL and project slug become repository variables"
+say "(INFISICAL_DOMAIN, INFISICAL_PROJECT_SLUG) that the caller reads; the rest go in the caller."
 need INFISICAL_DOMAIN "Infisical base URL (https://...):" '^https://[A-Za-z0-9._:/-]+$' "an https:// URL with no spaces"
 need INFISICAL_PROJECT_SLUG "Infisical project slug:" '^[A-Za-z0-9._-]+$' "letters, digits, . _ -"
 need INFISICAL_ENV_SLUG "Environment slug (Enter for the default, prod):" '^[A-Za-z0-9._-]*$' "letters, digits, . _ -"
@@ -558,7 +564,7 @@ note "Create the folders first if they do not exist. Names are case-sensitive an
 pause "All seven secrets exist? Press Enter."
 
 # ── 5: machine identity, repo secrets ────────────────────────────────────
-stage "Machine identity and repository secrets"
+stage "Machine identity, repository secrets and variables"
 say "CI authenticates to Infisical with a machine identity (Universal Auth). Labels vary by version."
 step "Organization → Access Control → Identities (or Machine Identities) → Create identity."
 step "Add 'Universal Auth' as its authentication method. If it offers an IP allowlist, narrow it."
@@ -582,6 +588,27 @@ else
   SECRETS_FAILED=1
 fi
 unset INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET
+
+# The coordinates are not secret: they are repository variables, as the mention caller reads them, so
+# changing the host is a variable change and not a PR in every repository. Set before the enable
+# variable in stage 7. A value that differs from an existing one is asked about, because other
+# workflows in the repository read the same variables.
+# set_coordinate NAME VALUE: set the repository variable unless it holds another value and the answer is no.
+set_coordinate() {
+  local name="$1" value="$2" current
+  current="$(gh variable get "$name" 2>/dev/null || true)"
+  if [[ -n "$current" && "$current" != "$value" ]]; then
+    warn "$REPO already has variable $name set to another value. Other workflows may read it."
+    if ! confirm "Overwrite $name?"; then
+      SKIPPED+=("Variable $name left as it was: the caller reads it, so check it holds the right value")
+      return 0
+    fi
+  fi
+  set_var "$name" "$value" || COORDS_FAILED=1
+}
+COORDS_FAILED=0
+set_coordinate INFISICAL_DOMAIN "$INFISICAL_DOMAIN"
+set_coordinate INFISICAL_PROJECT_SLUG "$INFISICAL_PROJECT_SLUG"
 
 # ── 6: caller workflow and agent prompts ─────────────────────────────────
 stage "Caller workflow and agent prompts"
@@ -631,11 +658,11 @@ stage "Enable the loop"
 say "The caller only runs when the repository variable $VARIABLE_NAME is 'true'."
 say "It is set last, so nothing runs until the secrets and the caller exist."
 note "Merge the caller workflow to the default branch through a normal PR for it to take effect."
-if (( SECRETS_FAILED )); then
-  warn "A repository secret was not set, so the loop would fail on its first run. Not enabling it."
-  SKIPPED+=("Variable $VARIABLE_NAME not set: fix the secrets first, then gh variable set $VARIABLE_NAME --body true --repo $REPO")
+if (( SECRETS_FAILED || COORDS_FAILED )); then
+  warn "A repository secret or variable was not set, so the loop would fail on its first run. Not enabling it."
+  SKIPPED+=("Variable $VARIABLE_NAME not set: fix the secrets and variables first, then gh variable set $VARIABLE_NAME --body true --repo $REPO")
 elif confirm "Set $VARIABLE_NAME=true on $REPO now?"; then
-  set_var "$VARIABLE_NAME" "true"
+  set_var "$VARIABLE_NAME" "true" || true
 else
   SKIPPED+=("Variable $VARIABLE_NAME not set (when ready: gh variable set $VARIABLE_NAME --body true --repo $REPO)")
 fi

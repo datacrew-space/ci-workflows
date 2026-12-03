@@ -90,7 +90,7 @@ def test_variable_is_set_after_both_secrets_and_the_caller_is_written():
     caller = s.index('_write_file "$_dest_caller"')
     assert len(secrets) == 2
     assert max(secrets) < caller < var
-    assert s.count("set_var ") == 1
+    assert s.count('set_var "$VARIABLE_NAME"') == 1  # the other set_var is the coordinates helper
     # and behind a confirmation
     assert re.search(r'(if|elif) confirm "Set \$VARIABLE_NAME=true[^\n]*\n\s*set_var', s)
 
@@ -111,9 +111,21 @@ def test_folder_defaults_match_the_workflow_inputs():
 
 def test_caller_placeholders_exist_in_the_example():
     caller = CALLER.read_text(encoding="utf-8")
-    for var in ("PH_SHA", "PH_DOMAIN", "PH_SLUG"):
+    for var in ("PH_SHA", "PH_SLUG"):
         placeholder = re.search(rf"^{var}='([^']+)'", SCRIPT, re.M).group(1)
         assert placeholder in caller, f"{placeholder} is gone from examples/caller.yml"
+
+
+def test_caller_reads_the_infisical_coordinates_from_repository_variables():
+    caller = CALLER.read_text(encoding="utf-8")
+    with_ = yaml.safe_load(caller)["jobs"]["review"]["with"]
+    assert with_["infisical-domain"] == "${{ vars.INFISICAL_DOMAIN }}"
+    assert with_["infisical-project-slug"] == "${{ vars.INFISICAL_PROJECT_SLUG }}"
+    assert "your-infisical-host" not in caller and "your-project-slug" not in caller
+    # the wizard sets both variables before the enable variable
+    s = stages_part()
+    assert s.index('set_coordinate INFISICAL_DOMAIN') < s.index('set_var "$VARIABLE_NAME"')
+    assert s.index('set_coordinate INFISICAL_PROJECT_SLUG') < s.index('set_var "$VARIABLE_NAME"')
 
 
 def test_agent_prompt_templates_exist_and_default_paths_match():
