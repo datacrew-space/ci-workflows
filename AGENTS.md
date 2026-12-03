@@ -15,7 +15,8 @@ agent, status report). `README.md` explains usage; the header of
   connects the secrets manager it needs. `skills/configure-repo-ci/` sets up or audits a repository's
   CI, CD and branch configuration with this repository's conventions. `skills/set-up-tickets/` adds the
   triage labels, the `docs/agents` guides and the AGENTS.md block to a repository
-  (`scripts/ensure-triage-labels.sh`, `scripts/add-ticket-docs.sh`).
+  (`scripts/ensure-triage-labels.sh`, `scripts/add-ticket-docs.sh`). `skills/go-public/` makes a private repository public behind a dry run, a typed confirmation and an
+  environment approval (`.github/workflows/go-public.yml`, `scripts/check_public_readiness.py`).
 - `scripts/check-ci-setup.sh OWNER/NAME` is a read-only check of a repository's review-loop setup.
 
 ## Commands

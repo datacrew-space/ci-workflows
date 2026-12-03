@@ -1,0 +1,34 @@
+# Caller for the go-public workflow. Copy it into the repository that is about to become public.
+# It runs only when started by hand. A run with `flip` unchecked is a dry run: every check runs and
+# nothing changes. Pin `uses:` and `tooling-ref` to the same reviewed commit SHA of ci-workflows.
+#
+# Before the first run (OWNER): repository secret PRIVATE_TERMS (the denylist), repository secret
+# GO_PUBLIC_TOKEN (an admin token for this repository only), and an environment named `go-public`
+# with yourself as required reviewer. See skills/go-public/SKILL.md.
+name: Go public
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type this repository's owner/name to confirm.
+        required: true
+      flip:
+        description: Make the repository public when every check passes (leave off for a dry run).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  go-public:
+    uses: datacrew-space/ci-workflows/.github/workflows/go-public.yml@main
+    with:
+      tooling-ref: main
+      confirm: ${{ inputs.confirm }}
+      flip: ${{ inputs.flip }}
+      # gated-url: https://example.com/packages/private/your-package/
+    secrets:
+      PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+      GO_PUBLIC_TOKEN: ${{ secrets.GO_PUBLIC_TOKEN }}

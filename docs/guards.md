@@ -101,3 +101,9 @@ scans the full history.
 `ci.yml` and `guards-history.yml` pass `allowed-email-regex` so the owner's own address is accepted
 alongside the noreply forms: a squash merge made from the web UI is attributed to the merging account's
 primary address, not to the noreply identity the commits were made with.
+
+## Before a repository goes public
+
+The guards check new commits. A repository that is still private needs the whole history checked before
+it is opened: use the [`go-public` skill](../skills/go-public/SKILL.md) and its reusable workflow
+`.github/workflows/go-public.yml`.
