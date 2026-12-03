@@ -28,11 +28,12 @@ it guards. The scripts read it from, in order:
 2. the file named by `PRIVATE_TERMS_FILE`,
 3. `~/.config/private-terms.txt`.
 
-Line format: one POSIX extended regular expression per line, matched case-insensitively. Blank lines
+Line format: one POSIX extended regular expression per line (the dialect of `awk`, not PCRE), matched
+case-insensitively. Blank lines
 and lines starting with `#` are ignored. Backslash escapes are kept as written. Case-insensitivity
 is guaranteed for ASCII letters only; non-ASCII letters are folded only where the system `awk`
 does it (gawk in a UTF-8 locale does, mawk does not), so list both spellings of a non-ASCII term. Use `(^|[^a-z0-9])name([^a-z0-9]|$)` to match a whole word
-(`\b` is not POSIX). An invalid pattern fails the check instead of silently matching nothing.
+(`\b`, `\d` and `\w` are not POSIX). An invalid pattern fails the check instead of silently matching nothing.
 
 With no denylist, a developer machine skips the check with a warning. CI passes `--require`, so a
 missing denylist fails closed.

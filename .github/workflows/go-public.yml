@@ -4,11 +4,17 @@ name: Go public (reusable)
 # workflow_dispatch workflow in the repository that is about to go public (examples/go-public-caller.yml);
 # skills/go-public/SKILL.md says what to do before and after.
 #
-# Two stages. `check` is read-only and always runs: history and tree secrets, the private-terms
-# denylist over every commit, commit identity over every commit, the readiness checks (required files,
-# workflow safety, branch protection, fork approval, issue text). `flip` runs only when `flip` is true
-# AND `confirm` equals the repository's own owner/name AND the `go-public` environment approves it. It
-# needs an admin token in GO_PUBLIC_TOKEN; the job's own GITHUB_TOKEN cannot change visibility.
+# Two stages. `check` is read-only and always runs: it fetches pull request refs, records a fingerprint
+# of the repository, then scans history and tree for secrets, the private-terms denylist and commit
+# identity over every commit, and runs the readiness checks (required files, workflow safety,
+# branch protection, fork approval, the environment's required reviewers, issue text). `flip` runs only
+# when `flip` is true AND `confirm` equals the repository's own owner/name AND the `go-public`
+# environment approves it AND the repository still matches the fingerprint the check recorded.
+#
+# GO_PUBLIC_TOKEN (an admin token) is an ENVIRONMENT secret of the `go-public` environment, not a
+# repository secret: GitHub releases it to the `flip` job only after a required reviewer approves, so
+# no other job or run can read it. The caller does not pass it. `check` and `verify` read with
+# GO_PUBLIC_READ_TOKEN (optional, read-only; settings endpoints need admin read) or the job token.
 #
 # A dry run (flip: false, the default) is the normal way to use this. Making a repository public is
 # not undone by making it private again: anything cloned or forked in between stays public.
@@ -47,17 +53,21 @@ on:
       PRIVATE_TERMS:
         description: The private-terms denylist, one regex per line. Missing means the check fails closed.
         required: false
-      GO_PUBLIC_TOKEN:
-        description: Admin token for this repository. Reads settings in the check, changes visibility in the flip.
+      GO_PUBLIC_READ_TOKEN:
+        description: Optional read-only token that can read settings, environments and issues of this repository. Falls back to the job token.
         required: false
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 jobs:
   check:
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 30
+    outputs:
+      fingerprint: ${{ steps.fingerprint.outputs.fingerprint }}
     steps:
       - name: Refuse anything but a manual run
         if: github.event_name != 'workflow_dispatch'
@@ -95,7 +105,36 @@ jobs:
           python-version: "3.13"
 
       - name: Install tooling dependencies
-        run: python -m pip install pre-commit==4.3.0 pyyaml
+        # Outside the workspace and isolated (-I): a pip.py committed to the repository under test must not run.
+        working-directory: ${{ runner.temp }}
+        run: python -I -m pip install pre-commit==4.3.0 pyyaml
+
+      - name: Fetch pull request refs
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          # `git log --all` sees only refs that were fetched; GitHub keeps fork and closed pull requests under refs/pull/.
+          set -eu
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::${auth}"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          if [ -z "$(git ls-remote origin 'refs/pull/*')" ]; then
+            echo "no pull request refs to fetch"
+            exit 0
+          fi
+          git fetch -q origin '+refs/pull/*:refs/remotes/pull/*'
+
+      - name: Record a fingerprint of the repository
+        id: fingerprint
+        env:
+          GH_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TOOLING: ${{ runner.temp }}/ci-tooling
+        run: |
+          set -eu
+          fp=$(python -I "$TOOLING/scripts/check_public_readiness.py" --fingerprint "$REPOSITORY")
+          echo "fingerprint=${fp}" >> "$GITHUB_OUTPUT"
 
       - name: Secret scanners over the tree
         run: pre-commit run --all-files --config "$RUNNER_TEMP/ci-tooling/configs/guards-pre-commit.yaml"
@@ -104,8 +143,7 @@ jobs:
         env:
           TOOLING: ${{ runner.temp }}/ci-tooling
         run: |
-          set -o pipefail
-          git log --all -p --no-color --binary | bash "$TOOLING/scripts/scan-secrets.sh" -
+          bash "$TOOLING/scripts/scan-history-secrets.sh"
 
       - name: Private terms in every commit
         env:
@@ -128,37 +166,109 @@ jobs:
 
       - name: Readiness
         env:
-          GH_TOKEN: ${{ secrets.GO_PUBLIC_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN || github.token }}
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           REPOSITORY: ${{ github.repository }}
           TOOLING: ${{ runner.temp }}/ci-tooling
         run: |
-          python "$TOOLING/scripts/check_public_readiness.py" \
+          python -I "$TOOLING/scripts/check_public_readiness.py" \
             --tree "$GITHUB_WORKSPACE" \
             --settings "$REPOSITORY" \
+            --environment "$REPOSITORY" \
             --issues "$REPOSITORY"
 
   flip:
     needs: check
     if: ${{ inputs.flip && inputs.confirm == github.repository }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
-    timeout-minutes: 5
-    # The owner adds required reviewers to this environment: the last human gate before the flip.
+    timeout-minutes: 15
+    # Required reviewers on this environment are the last human gate, and GO_PUBLIC_TOKEN is a secret of
+    # this environment: it exists only in this job, and only after approval. The `check` job fails
+    # unless the environment has required reviewers.
     environment: go-public
+    # Nothing in this job runs code from the repository under test: no checkout, every step runs from the
+    # runner's temp directory, python is isolated (-I), and history is read from a bare clone (data only,
+    # no hooks, no config) that only `git rev-list` touches. The admin token is released to this job, so
+    # anything that ran before the token step would run with the approval already given.
     steps:
+      - name: Fetch the tooling
+        working-directory: ${{ runner.temp }}
+        env:
+          TOOLING_REF: ${{ inputs.tooling-ref }}
+        run: |
+          set -eu
+          git init -q "$RUNNER_TEMP/ci-tooling"
+          git -C "$RUNNER_TEMP/ci-tooling" fetch -q --depth 1 https://github.com/datacrew-space/ci-workflows.git "$TOOLING_REF"
+          git -C "$RUNNER_TEMP/ci-tooling" checkout -q FETCH_HEAD
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install tooling dependencies
+        working-directory: ${{ runner.temp }}
+        run: python -I -m pip install pyyaml
+
+      - name: Clone the history into the temp directory and fetch pull request refs
+        working-directory: ${{ runner.temp }}
+        env:
+          TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::${auth}"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          git clone --bare -q "https://github.com/${REPOSITORY}.git" "$RUNNER_TEMP/repo.git"
+          if [ -z "$(git -C "$RUNNER_TEMP/repo.git" ls-remote origin 'refs/pull/*')" ]; then
+            echo "no pull request refs to fetch"
+            exit 0
+          fi
+          git -C "$RUNNER_TEMP/repo.git" fetch -q origin '+refs/pull/*:refs/remotes/pull/*'
+
+      - name: Refuse if the repository changed since the check
+        working-directory: ${{ runner.temp }}/repo.git
+        env:
+          GH_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN || github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TOOLING: ${{ runner.temp }}/ci-tooling
+          CHECKED: ${{ needs.check.outputs.fingerprint }}
+        run: |
+          set -eu
+          now=$(python -I "$TOOLING/scripts/check_public_readiness.py" --fingerprint "$REPOSITORY")
+          if [ -z "$CHECKED" ] || [ "$now" != "$CHECKED" ]; then
+            echo "::error::a commit, issue or comment changed since the check ran; rerun the dry run" >&2
+            exit 1
+          fi
+
       - name: Make the repository public
+        working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ secrets.GO_PUBLIC_TOKEN }}
           REPOSITORY: ${{ github.repository }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::GO_PUBLIC_TOKEN is not set; cannot change visibility" >&2
+            echo "::error::the go-public environment has no GO_PUBLIC_TOKEN secret; cannot change visibility" >&2
             exit 1
           fi
           gh repo edit "$REPOSITORY" --visibility public --accept-visibility-change-consequences
 
+      - name: Turn on secret scanning and push protection
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.GO_PUBLIC_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api -X PATCH "repos/${REPOSITORY}" \
+            -f 'security_and_analysis[secret_scanning][status]=enabled' \
+            -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled' > /dev/null
+
   verify:
     needs: flip
+    # Runs after a failed flip too (the visibility may have changed before a later step failed), never
+    # when the flip was skipped (a dry run).
+    if: ${{ always() && needs.flip.result != 'skipped' }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     steps:
@@ -166,10 +276,17 @@ jobs:
         env:
           GATED_URL: ${{ inputs.gated-url }}
           REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN || github.token }}
         run: |
           set -eu
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/${REPOSITORY}")
           echo "anonymous GET of the repository -> HTTP ${code}"
+          if [ "$code" = 403 ] || [ "$code" = 429 ]; then
+            # Rate limited: the anonymous answer proves nothing either way, so ask the API what the visibility is.
+            visibility=$(gh api --method GET "repos/${REPOSITORY}" --jq .visibility)
+            echo "anonymous request was rate limited; the API reports visibility ${visibility}"
+            [ "$visibility" = public ] && code=200
+          fi
           [ "$code" = 200 ] || { echo "::error::the repository is not publicly readable" >&2; exit 1; }
           if [ -n "$GATED_URL" ]; then
             gated=$(curl -s -o /dev/null -w '%{http_code}' "$GATED_URL")
@@ -179,12 +296,3 @@ jobs:
               *) echo "::error::the gated URL answered an anonymous request; close it" >&2; exit 1 ;;
             esac
           fi
-
-      - name: Turn on secret scanning and push protection
-        env:
-          GH_TOKEN: ${{ secrets.GO_PUBLIC_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          gh api -X PATCH "repos/${REPOSITORY}" \
-            -f 'security_and_analysis[secret_scanning][status]=enabled' \
-            -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled' > /dev/null
