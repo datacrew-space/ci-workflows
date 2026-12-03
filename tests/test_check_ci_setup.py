@@ -354,3 +354,33 @@ def test_a_local_call_has_no_ref_to_pin_and_is_not_missing(check):
     assert status_of(out, "caller .github") == "PASS"
     assert status_of(out, "uses ref equals tooling-ref") == "INFO"
     assert status_of(out, "ref pinned") == "INFO"
+
+
+def test_the_script_runs_with_errexit_nounset_and_pipefail():
+    assert "\nset -euo pipefail\n" in CHECK.read_text(encoding="utf-8")
+
+
+RESULT_LINE = "Result: a required item is MISSING or UNKNOWN."
+
+
+@pytest.mark.parametrize("fail", ["secrets", "variables", "repo", "list", "pulls", "reviews"])
+def test_a_failed_call_still_reports_every_item_and_the_result_line(check, fail):
+    code, out, _ = check(caller_body=caller_text(), fail=fail)
+    assert code == 1
+    assert out.rstrip().splitlines()[-1] == RESULT_LINE
+    assert "responder (push-runs-on)" in out and "prompt" in out
+
+
+def test_a_caller_without_ref_or_tooling_ref_still_reports_everything(check):
+    body = "on: pull_request\njobs:\n  r:\n    uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@" + SHA + "\n"
+    code, out, _ = check(caller_body=body)
+    assert code == 1
+    assert status_of(out, "uses ref equals tooling-ref") == "MISSING"
+    assert out.rstrip().splitlines()[-1] == RESULT_LINE and "latest review by" in out
+
+
+def test_no_reviews_found_still_prints_the_result_line(check):
+    code, out, _ = check(caller_body=caller_text(), review_login="someone-else[bot]")
+    assert code == 1
+    assert status_of(out, "latest review by") == "MISSING"
+    assert out.rstrip().splitlines()[-1] == RESULT_LINE

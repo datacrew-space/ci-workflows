@@ -10,7 +10,7 @@
 # Usage: scripts/check-ci-setup.sh OWNER/NAME
 # Set CI_REVIEWER_LOGIN to the reviewer App's login (with [bot]) if you did not name it ci-code-reviewer.
 
-set -uo pipefail
+set -euo pipefail
 
 REPO="${1:-}"
 if [[ ! "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
@@ -37,12 +37,15 @@ report() { # STATUS ITEM DETAIL [required]
 gh_try() {
   local errfile
   errfile="$(mktemp)"
-  OUT="$(gh "$@" 2>"$errfile")"
-  RC=$?
+  RC=0
+  OUT="$(gh "$@" 2>"$errfile")" || RC=$?
   ERR="$(<"$errfile")"
   rm -f "$errfile"
 }
-not_found() { [[ "$ERR" == *"404"* ]]; }
+not_found() {
+  if [[ "$ERR" == *"404"* ]]; then return 0; fi
+  return 1
+}
 
 # ── secrets and variables ────────────────────────────────────────────────
 gh_try secret list --repo "$REPO" --json name --jq '.[].name'
@@ -107,7 +110,8 @@ CALLER=""
 CALLER_NAME=""
 CALLER_STATE=unknown   # present | absent | unknown
 CALL_RE='^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml([@[:space:]]|$)'
-strip_comments() { grep -v '^[[:space:]]*#' <<<"$1" | sed 's/[[:space:]]#.*$//'; }
+# grep -v exits 1 when nothing is left (an empty or all-comment file): that is not a failure here.
+strip_comments() { { grep -v '^[[:space:]]*#' <<<"$1" || true; } | sed 's/[[:space:]]#.*$//'; }
 CALLER_ITEM="caller .github/workflows"
 gh_try api "repos/$REPO" --jq .default_branch
 if (( RC != 0 )) || [[ -z "$OUT" ]]; then
@@ -147,10 +151,10 @@ fi
 
 # Lines of the caller with comments removed, so a commented example is never read as the setting.
 CODE="$(strip_comments "$CALLER")"
-USES_REF="$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml@([^[:space:]]+).*$/\2/p' <<<"$CODE" | head -n1)"
+USES_REF="$(sed -nE 's/^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[^[:space:]]*claude-code-review\.yml@([^[:space:]]+).*$/\2/p' <<<"$CODE" | head -n1 || true)"
 LOCAL_CALL=0
 if [[ -z "$USES_REF" ]] && grep -Eq '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*\./[^[:space:]]*claude-code-review\.yml' <<<"$CODE"; then LOCAL_CALL=1; fi
-TOOLING_REF="$(sed -nE 's/^[[:space:]]*tooling-ref:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' <<<"$CODE" | head -n1)"
+TOOLING_REF="$(sed -nE 's/^[[:space:]]*tooling-ref:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' <<<"$CODE" | head -n1 || true)"
 
 caller_item() { # ITEM  (the status when the caller itself is absent or unknown)
   case "$CALLER_STATE" in
@@ -184,7 +188,7 @@ fi
 # ── agent prompts (a missing one falls back to the generic template: a warning, not a failure) ──
 prompt_path() { # KEY DEFAULT: the caller's reviewer-agent / responder-agent input, else the default
   local v
-  v="$(sed -nE "s/^[[:space:]]*$1:[[:space:]]*\"?([^\"[:space:]]+)\"?.*\$/\\1/p" <<<"$CODE" | head -n1)"
+  v="$(sed -nE "s/^[[:space:]]*$1:[[:space:]]*\"?([^\"[:space:]]+)\"?.*\$/\\1/p" <<<"$CODE" | head -n1 || true)"
   if [[ "$v" =~ ^[A-Za-z0-9._/-]+$ && "$v" != /* && "$v" != *..* ]]; then echo "$v"; else echo "$2"; fi
 }
 prompt_item() { # LABEL PATH
