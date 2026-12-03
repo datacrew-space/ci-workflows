@@ -35,7 +35,7 @@ ends **green** (ready to merge) or **red** with a `needs-human` label. See the h
    and fill in the placeholders. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
 4. Copy the two agent prompts from [`examples/`](examples) to `.agents/agents/` (merge them first: the loop reads them from the base branch) and edit the rules to
    fit the repository. They are templates; the parts marked "CI contract" are read by the workflow.
-5. Set the repository variable `CLAUDE_REVIEW_ENABLED=true` when you want it on.
+5. Set the repository variable `CI_CODE_REVIEWER_ENABLED=true` when you want it on.
 
 Updating every repository is then a one-line bump of the pinned SHA in each caller.
 

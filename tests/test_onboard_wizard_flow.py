@@ -154,7 +154,7 @@ def test_happy_path_sets_both_secrets_over_stdin_and_never_on_argv(run):
     assert run.stdin_of("INFISICAL_CLIENT_SECRET") == CLIENT_SECRET
     assert CLIENT_ID not in run.calls() and CLIENT_SECRET not in run.calls()
     assert CLIENT_ID not in proc.stdout + proc.stderr and CLIENT_SECRET not in proc.stdout + proc.stderr
-    assert "gh variable set CLAUDE_REVIEW_ENABLED --body true" in run.calls()
+    assert "gh variable set CI_CODE_REVIEWER_ENABLED --body true" in run.calls()
     assert run.caller.is_file()
 
 
