@@ -10,8 +10,11 @@ agent, status report). `README.md` explains usage; the header of
 - `scripts/` guard, scanner and report scripts. Callers pin and run these at a commit SHA.
 - `tests/` pytest and shell tests for the scripts and the workflow structure.
 - `examples/` caller workflow and CI agent prompt templates. `agents/` on-demand reviewer agent.
-- `skills/` agent skills. `skills/configure-repo-ci/` sets up or audits a repository's CI, CD and
-  branch configuration with this repository's conventions.
+- `skills/` agent skills. `skills/set-up-ci-flows/` is the one path to enable the CI agents in a
+  repository (start there; it names each agent and its switch). `skills/connect-secrets-manager/`
+  connects the secrets manager it needs. `skills/configure-repo-ci/` sets up or audits a repository's
+  CI, CD and branch configuration with this repository's conventions.
+- `scripts/check-ci-setup.sh OWNER/NAME` is a read-only check of a repository's review-loop setup.
 
 ## Commands
 

@@ -32,7 +32,12 @@ case "$1 $2" in
     cat > "$STUB_DIR/stdin.$3"
     if [ -n "${STUB_SET_FAIL:-}" ]; then echo "HTTP 403: Resource not accessible" >&2; exit 1; fi
     exit 0 ;;
-  "variable set") exit 0 ;;
+  "variable set")
+    if [ -n "${STUB_VAR_SET_FAIL:-}" ] && [ "$3" = "$STUB_VAR_SET_FAIL" ]; then echo "HTTP 403" >&2; exit 1; fi
+    exit 0 ;;
+  "variable get")
+    for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "$3" ]; then echo "${kv#*=}"; exit 0; fi; done
+    exit 1 ;;
 esac
 case "$*" in
   *%5Bbot%5D*) if [ -n "${STUB_BOT_MISSING:-}" ]; then echo "HTTP 404" >&2; exit 1; fi; echo 4242 ;;
@@ -84,6 +89,8 @@ class Run:
         perm: str = "ADMIN",
         list_fail: bool = False,
         bot_missing: bool = False,
+        variables: str = "",
+        var_set_fail: str = "",
     ):
         env = {k: v for k, v in os.environ.items() if k not in ("SHELLOPTS", "GH_REPO")}
         env.update(
@@ -92,6 +99,8 @@ class Run:
             STUB_LOG=self.log.as_posix(),
             STUB_SECRETS=secrets,
             STUB_PERM=perm,
+            STUB_VARS=variables,
+            STUB_VAR_SET_FAIL=var_set_fail,
         )
         if set_fail:
             env["STUB_SET_FAIL"] = "1"
@@ -158,6 +167,47 @@ def test_happy_path_sets_both_secrets_over_stdin_and_never_on_argv(run):
     assert run.caller.is_file()
 
 
+def variable_set_order(run: Run) -> list[str]:
+    return [line.split()[3] for line in run.calls().splitlines() if line.startswith("gh variable set")]
+
+
+def test_the_coordinates_become_repository_variables_set_before_the_enable_variable(run):
+    proc = run.go(answers(run))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert variable_set_order(run) == ["INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG", "CI_CODE_REVIEWER_ENABLED"]
+    calls = run.calls()
+    assert "gh variable set INFISICAL_DOMAIN --body https://secrets.example.invalid" in calls
+    assert "gh variable set INFISICAL_PROJECT_SLUG --body proj" in calls
+    # and the caller carries references, not the literals
+    text = run.caller.read_text(encoding="utf-8")
+    assert "secrets.example.invalid" not in text
+    with_ = yaml.safe_load(text)["jobs"]["review"]["with"]
+    assert with_["infisical-domain"] == "${{ vars.INFISICAL_DOMAIN }}"
+    assert with_["infisical-project-slug"] == "${{ vars.INFISICAL_PROJECT_SLUG }}"
+
+
+def test_an_existing_variable_with_another_value_is_not_overwritten_without_a_yes(run):
+    a = answers(run)
+    a.insert(a.index(CLIENT_SECRET) + 1, "n")  # "Overwrite INFISICAL_DOMAIN?"
+    proc = run.go(a, variables="INFISICAL_DOMAIN=https://other.example.invalid")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "INFISICAL_DOMAIN" not in variable_set_order(run)
+    assert "left as it was" in proc.stdout
+
+
+def test_an_existing_variable_with_the_same_value_is_not_asked_about(run):
+    proc = run.go(answers(run), variables="INFISICAL_DOMAIN=https://secrets.example.invalid")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "INFISICAL_DOMAIN" in variable_set_order(run)
+
+
+def test_a_failed_coordinates_variable_does_not_enable_the_loop(run):
+    proc = run.go(answers(run), var_set_fail="INFISICAL_DOMAIN")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Not enabling it" in proc.stdout
+    assert "CI_CODE_REVIEWER_ENABLED" not in variable_set_order(run)
+
+
 def test_every_gh_call_targets_the_named_repository(run):
     """GH_REPO is exported, so nothing depends on the current directory (checked through the env)."""
     # The stub cannot see GH_REPO unless exported; make it log it.
@@ -177,7 +227,7 @@ def test_existing_secrets_are_not_overwritten_without_a_yes(run):
     proc = run.go(answers(run, overwrite_secrets="n", enable="y"), secrets="INFISICAL_CLIENT_ID OTHER")
     assert proc.returncode == 0, proc.stderr
     assert "gh secret set" not in run.calls()
-    assert "gh variable set" not in run.calls()  # not enabled after skipping the secrets
+    assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()  # not enabled after skipping the secrets
     assert "left as they were" in proc.stdout
 
 
@@ -192,7 +242,7 @@ def test_a_failed_secret_shows_gh_s_error_and_does_not_enable_the_loop(run):
     assert proc.returncode == 0, proc.stderr
     assert "HTTP 403" in proc.stdout + proc.stderr
     assert "Not enabling it" in proc.stdout
-    assert "gh variable set" not in run.calls()
+    assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()
     assert CLIENT_SECRET not in proc.stdout + proc.stderr
 
 
@@ -345,8 +395,19 @@ def test_batch_writes_the_caller_and_both_prompts_into_every_checkout(run, tmp_p
     for d in (a, b):
         assert written(d) == EXPECTED_FILES
         text = (d / ".github/workflows/claude-code-review.yml").read_text(encoding="utf-8")
-        assert SHA in text and "secrets.example.invalid" in text and "<COMMIT_SHA>" not in text
+        assert SHA in text and "<COMMIT_SHA>" not in text
+        # the coordinates are repository variables, not literals in the caller
+        assert "secrets.example.invalid" not in text and "vars.INFISICAL_DOMAIN" in text
         yaml.safe_load(text)
+
+
+def test_batch_prints_the_variable_commands_but_runs_none(run, tmp_path):
+    a = make_checkout(tmp_path, "one")
+    proc = run_batch(run, [str(batch_answers(tmp_path)), str(a)])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "gh variable set INFISICAL_DOMAIN --body 'https://secrets.example.invalid'" in proc.stdout
+    assert "gh variable set INFISICAL_PROJECT_SLUG --body 'proj'" in proc.stdout
+    assert "variable set" not in run.calls()
 
 
 def test_batch_refuses_to_overwrite_without_an_explicit_yes(run, tmp_path):

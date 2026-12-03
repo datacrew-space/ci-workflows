@@ -1,0 +1,74 @@
+---
+name: set-up-ci-flows
+description: Take a repository from nothing to working CI agents (code reviewer, responder, orchestrator) and show how to enable the others (issue dispatcher, ready-when-green, @claude mention). Use when the owner asks to "set up the CI agents", "enable the code reviewer", "turn on ci-code-reviewer", "onboard this repo to ci-workflows", "which switch turns this agent on", or asks why no review bot comments on a pull request.
+---
+
+# Set up the CI flows
+
+This is the one path. It names each agent, says which switch turns it on, marks every step as AUTO (an
+agent or script can do it) or OWNER (only a person can), and ends with a check that proves a real review
+happened. [`configure-repo-ci`](../configure-repo-ci/SKILL.md) stays the general CI guide.
+
+## Rules
+
+- **Never enter, print, or ask for a secret value in chat.** Names only. The owner pastes values into the
+  secrets manager or into the hidden prompt of `gh secret set` in their own terminal.
+- **Ask before changing a repository's settings, secrets or variables**, and before the responder (below).
+- **Never merge your own pull request.** The caller and prompts go in through a normal reviewed PR.
+- This repository is public: put no private host, name or address in a PR or a log.
+
+## The agents
+
+`ci-code-reviewer` is the reviewer, an agent that posts the review. Claude is the model it runs on; there
+is no separate "Claude reviewer". The bot name in a PR is the GitHub App's name.
+
+| Agent | What it does | Posts as | Switch | Needs |
+|---|---|---|---|---|
+| Reviewer | Reads each ready pull request and posts one review | `ci-code-reviewer[bot]` | Repository variable `CI_CODE_REVIEWER_ENABLED=true` | Its App, `CLAUDE_CODE_OAUTH_TOKEN`, the secrets manager connection |
+| Responder | After a first "changes requested", answers the review and may **push small fixes** to the PR branch | `ci-review-responder[bot]` (the caller input `responder-bot-login`) | Caller input `push-runs-on` (a runner label that differs from `runs-on`). Unset means off | Its App with Contents write |
+| Orchestrator | No model. Sets the `review-verdict` status, posts the loop comment, adds `needs-human` | `ci-review-orchestrator[bot]` | None of its own: it runs with the reviewer | Its App |
+| Issue dispatcher | Starts an implementer agent on each ready issue, which opens a PR | The implementer App | Repository variable `ISSUE_DISPATCH_ENABLED=true`; set `dispatch-limit` to 1 first | Implementer App, model token; see [`examples/dispatch-caller.yml`](../../examples/dispatch-caller.yml) |
+| Ready when green | Marks a labelled draft PR ready once CI is green, which starts the review | The App behind `READY_APP_ID` | Repository variable `READY_WHEN_GREEN_ENABLED=true` | That App; add its slug to `allowed-bots`; see [`examples/ready-when-green-caller.yml`](../../examples/ready-when-green-caller.yml) |
+| `@claude` mention | Answers when someone writes the phrase in an issue or PR | The action's own identity | None: it ends green without acting until its secrets exist | The same two Infisical secrets and variables; see [`examples/claude-mention-caller.yml`](../../examples/claude-mention-caller.yml) |
+
+The steps below set up the first three (the review loop). The last three each have a caller in
+`examples/` with the switch in its header; use the same secrets-manager connection.
+
+## Steps
+
+| # | Who | Step | Done when |
+|---|-----|------|-----------|
+| 1 | OWNER, then AUTO | **Connect the secrets manager** with [`connect-secrets-manager`](../connect-secrets-manager/SKILL.md). The owner creates the machine identity and sets the two secrets; an agent sets the two variables | `gh secret list` shows `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET`; `gh variable list` shows `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG` |
+| 2 | OWNER | **Create and install the three Apps** (reviewer, responder, orchestrator) on the repository with the permissions in [`docs/onboarding.md`](../../docs/onboarding.md#app-permissions). Skip any already installed. App names are unique across GitHub: the responder's name is a caller input | The repository's GitHub Apps settings lists all three |
+| 3 | OWNER | **Store the credentials in the secrets manager**: each App's ID and private key, and the Claude token from `claude setup-token`. The names and folders are in [`docs/onboarding.md`](../../docs/onboarding.md#secrets-in-infisical) | The owner confirms the seven names exist in the folders. An agent cannot see them and must not ask for values. Step 7 proves them |
+| 4 | AUTO for batch; OWNER at the terminal for the wizard | **Copy the caller and the two agent prompts** into the repository: `bash scripts/onboard-review-loop.sh` (interactive, asks for the secrets) or `--batch` for several repositories ([`docs/onboarding.md`](../../docs/onboarding.md#batch-mode)). Pin to a commit SHA of this repository. Edit the prompts' rules to fit the repository and open a PR | The PR holds `.github/workflows/claude-code-review.yml` and `.agents/agents/*.md`, with the `uses:` ref and `tooling-ref` the same 40-hex SHA |
+| 5 | OWNER | **Merge that PR** the normal reviewed way. The workflow reads the prompts from the base branch, so they must merge first | `scripts/check-ci-setup.sh OWNER/NAME` finds the caller by its `uses: ...claude-code-review.yml@REF` line (any file name) and shows it, matching refs and the pin as PASS |
+| 6 | AUTO, after the owner agrees | **Enable the reviewer, last**: `gh variable set CI_CODE_REVIEWER_ENABLED --body true --repo OWNER/NAME`. If the old `CLAUDE_REVIEW_ENABLED` is set, delete it afterwards | The check shows `CI_CODE_REVIEWER_ENABLED` PASS and no leftover warning |
+| 7 | AUTO | **Prove it with one real PR.** Open a small non-draft PR (or mark a draft ready) and wait for the workflow | `ci-code-reviewer[bot]` posted a review on it, and the check's "latest review" line is PASS. A run that was skipped or failed is not proof |
+
+Run the check any time; before step 6 the enable and review lines are MISSING by design:
+
+```bash
+bash scripts/check-ci-setup.sh OWNER/NAME
+```
+
+It is read-only, prints PASS, MISSING or UNKNOWN (a failed API call is UNKNOWN, never a pass), and exits
+non-zero while a required item is MISSING or UNKNOWN. If you named the reviewer App differently, set
+`CI_REVIEWER_LOGIN='your-app[bot]'`.
+
+## The responder is a separate, explicit choice
+
+The responder can push commits to a PR branch. Do not turn it on as part of the steps above. After step 7,
+ask the owner: "Should a responder agent push small fixes to PR branches in this repository?" Only on a
+yes, set the caller's `push-runs-on` input (a PR to the caller), on a runner label that differs from
+`runs-on`; see the comments in [`examples/caller.yml`](../../examples/caller.yml) and the isolation note in
+the workflow header. The check reports it as ON or OFF.
+
+## If a step fails
+
+- No review bot comments: run the check and read the first MISSING or UNKNOWN line. Then read the run
+  page of the workflow; each job writes its decision to the step summary.
+- Wrong bot name, bot refused as a non-human actor, a skipped review: see
+  [`docs/onboarding.md`](../../docs/onboarding.md) and the "Rules that cost us" in
+  [`configure-repo-ci`](../configure-repo-ci/SKILL.md).
+- Roll back by deleting `CI_CODE_REVIEWER_ENABLED`; the Apps and secrets can stay.
