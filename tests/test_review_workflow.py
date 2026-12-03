@@ -575,6 +575,7 @@ def test_a_skipped_review_leaves_the_later_jobs_and_the_verdict_alone(jobs):
     assert "has_bundle == 'true'" in str(jobs["push"]["if"])
     assert "needs.claude-review.result != 'skipped'" in str(jobs["report"]["if"])
     writers = [n for n, j in jobs.items() for s in j["steps"] if "context=review-verdict" in str(s.get("run", ""))]
+    assert "gate" not in writers
 
 
 def test_the_orchestrator_login_input_defaults_to_the_orchestrator_app():
