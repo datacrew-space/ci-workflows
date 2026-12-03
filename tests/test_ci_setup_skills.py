@@ -85,7 +85,7 @@ def test_the_variable_names_in_the_skills_are_the_ones_the_callers_read():
     for name in ("INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG"):
         assert f"vars.{name}" in review and f"vars.{name}" in mention
         assert name in text(INFISICAL) and name in text(CONNECT) and name in text(SET_UP)
-    assert "vars.CI_CODE_REVIEWER_ENABLED" in review
+    assert "vars.CI_CODE_REVIEWER_ENABLED != 'false'" in review
     assert "CI_CODE_REVIEWER_ENABLED" in text(SET_UP)
     # the enable switches of the other agents, as their callers name them
     for caller, var in (

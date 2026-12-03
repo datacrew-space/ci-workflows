@@ -24,7 +24,7 @@ is no separate "Claude reviewer". The bot name in a PR is the GitHub App's name.
 
 | Agent | What it does | Posts as | Switch | Needs |
 |---|---|---|---|---|
-| Reviewer | Reads each ready pull request and posts one review | `ci-code-reviewer[bot]` | Repository variable `CI_CODE_REVIEWER_ENABLED=true` | Its App, `CLAUDE_CODE_OAUTH_TOKEN`, the secrets manager connection |
+| Reviewer | Reads each ready pull request and posts one review | `ci-code-reviewer[bot]` | On by default once the caller is merged; repository variable `CI_CODE_REVIEWER_ENABLED=false` turns it off | Its App, `CLAUDE_CODE_OAUTH_TOKEN`, the secrets manager connection |
 | Responder | After a first "changes requested", answers the review and may **push small fixes** to the PR branch | `ci-review-responder[bot]` (the caller input `responder-bot-login`) | Caller input `push-runs-on` (a runner label that differs from `runs-on`). Unset means off | Its App with Contents write |
 | Orchestrator | No model. Sets the `review-verdict` status, posts the loop comment, adds `needs-human` | `ci-review-orchestrator[bot]` | None of its own: it runs with the reviewer | Its App |
 | Issue dispatcher | Starts an implementer agent on each ready issue, which opens a PR | The implementer App | Repository variable `ISSUE_DISPATCH_ENABLED=true`; set `dispatch-limit` to 1 first | Implementer App, model token; see [`examples/dispatch-caller.yml`](../../examples/dispatch-caller.yml) |
@@ -42,11 +42,11 @@ The steps below set up the first three (the review loop). The last three each ha
 | 2 | OWNER | **Create and install the three Apps** (reviewer, responder, orchestrator) on the repository with the permissions in [`docs/onboarding.md`](../../docs/onboarding.md#app-permissions). Skip any already installed. App names are unique across GitHub: the responder's name is a caller input | The repository's GitHub Apps settings lists all three |
 | 3 | OWNER | **Store the credentials in the secrets manager**: each App's ID and private key, and the Claude token from `claude setup-token`. The names and folders are in [`docs/onboarding.md`](../../docs/onboarding.md#secrets-in-infisical) | The owner confirms the seven names exist in the folders. An agent cannot see them and must not ask for values. Step 7 proves them |
 | 4 | AUTO for batch; OWNER at the terminal for the wizard | **Copy the caller and the two agent prompts** into the repository: `bash scripts/onboard-review-loop.sh` (interactive, asks for the secrets) or `--batch` for several repositories ([`docs/onboarding.md`](../../docs/onboarding.md#batch-mode)). Pin to a commit SHA of this repository. Edit the prompts' rules to fit the repository and open a PR | The PR holds `.github/workflows/claude-code-review.yml` and `.agents/agents/*.md`, with the `uses:` ref and `tooling-ref` the same 40-hex SHA |
-| 5 | OWNER | **Merge that PR** the normal reviewed way. The workflow reads the prompts from the base branch, so they must merge first | `scripts/check-ci-setup.sh OWNER/NAME` finds the caller by its `uses: ...claude-code-review.yml@REF` line (any file name) and shows it, matching refs and the pin as PASS |
-| 6 | AUTO, after the owner agrees | **Enable the reviewer, last**: `gh variable set CI_CODE_REVIEWER_ENABLED --body true --repo OWNER/NAME`. If the old `CLAUDE_REVIEW_ENABLED` is set, delete it afterwards | The check shows `CI_CODE_REVIEWER_ENABLED` PASS and no leftover warning |
+| 5 | OWNER | **Merge that PR** the normal reviewed way, only after steps 1 to 3: merging the caller switches the reviewer on, and a run with an empty secret or variable fails. The workflow reads the prompts from the base branch, so they must merge first | `scripts/check-ci-setup.sh OWNER/NAME` finds the caller by its `uses: ...claude-code-review.yml@REF` line (any file name) and shows it, matching refs and the pin as PASS |
+| 6 | AUTO | **Check the switch.** The reviewer needs no variable. If `CI_CODE_REVIEWER_ENABLED` is `false` and the owner wants it on, delete it (`gh variable delete CI_CODE_REVIEWER_ENABLED --repo OWNER/NAME`). If the old `CLAUDE_REVIEW_ENABLED` is set, delete it too | The check shows `CI_CODE_REVIEWER_ENABLED` as PASS (unset or `true`) and no leftover warning |
 | 7 | AUTO | **Prove it with one real PR.** Open a small non-draft PR (or mark a draft ready) and wait for the workflow | `ci-code-reviewer[bot]` posted a review on it, and the check's "latest review" line is PASS. A run that was skipped or failed is not proof |
 
-Run the check any time; before step 6 the enable and review lines are MISSING by design:
+Run the check any time; before step 7 the review line is MISSING by design:
 
 ```bash
 bash scripts/check-ci-setup.sh OWNER/NAME
@@ -71,4 +71,4 @@ the workflow header. The check reports it as ON or OFF.
 - Wrong bot name, bot refused as a non-human actor, a skipped review: see
   [`docs/onboarding.md`](../../docs/onboarding.md) and the "Rules that cost us" in
   [`configure-repo-ci`](../configure-repo-ci/SKILL.md).
-- Roll back by deleting `CI_CODE_REVIEWER_ENABLED`; the Apps and secrets can stay.
+- Roll back by setting `CI_CODE_REVIEWER_ENABLED=false`; the Apps and secrets can stay.

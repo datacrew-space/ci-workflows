@@ -453,12 +453,12 @@ batch_main() {
   done
   printf '\n'
   note "Wrote files only. Nothing was sent to GitHub: no secret, no variable, no commit, no push."
-  note "The caller reads the Infisical coordinates from repository variables. Set them in each repository (before the"
-  note "enable variable):"
+  note "The caller reads the Infisical coordinates from repository variables. Set them in each repository before"
+  note "merging the caller, because the reviewer is on by default once it is merged:"
   note "  gh variable set INFISICAL_DOMAIN --body '$INFISICAL_DOMAIN' --repo OWNER/NAME"
   note "  gh variable set INFISICAL_PROJECT_SLUG --body '$INFISICAL_PROJECT_SLUG' --repo OWNER/NAME"
   note "In each checkout: edit the two prompts, review the caller, then open a PR. Set the repository secrets"
-  note "and the enable variable with the interactive wizard (no arguments), once per repository."
+  note "with the interactive wizard (no arguments), once per repository. Merge the caller only after that."
   if (( BATCH_KEPT )); then
     warn "$BATCH_KEPT existing file(s) were left as they were."
     exit 1
@@ -590,8 +590,8 @@ fi
 unset INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET
 
 # The coordinates are not secret: they are repository variables, as the mention caller reads them, so
-# changing the host is a variable change and not a PR in every repository. Set before the enable
-# variable in stage 7. A value that differs from an existing one is asked about, because other
+# changing the host is a variable change and not a PR in every repository. Set before the
+# caller is merged (stage 7). A value that differs from an existing one is asked about, because other
 # workflows in the repository read the same variables.
 # set_coordinate NAME VALUE: set the repository variable unless it holds another value and the answer is no.
 set_coordinate() {
@@ -653,22 +653,31 @@ note "The sections marked 'CI contract' are read by the workflow; keep them."
 note "The responder only runs if the caller sets push-runs-on (a runner label different from runs-on)."
 pause "Prompts edited, caller reviewed? Press Enter."
 
-# ── 7: switch it on ──────────────────────────────────────────────────────
-stage "Enable the loop"
-say "The caller only runs when the repository variable $VARIABLE_NAME is 'true'."
-say "It is set last, so nothing runs until the secrets and the caller exist."
+# ── 7: before you merge ──────────────────────────────────────────────────
+# The reviewer is on by default once the caller exists on the default branch, so this stage sets no
+# variable. It makes the order explicit and offers to remove an old 'false'.
+stage "Before you merge the caller"
+say "The reviewer is on by default once the caller is merged; $VARIABLE_NAME=false turns it off."
+say "The secrets and variables come first (stage 5); merge the caller after them, never before."
 note "Merge the caller workflow to the default branch through a normal PR for it to take effect."
 if (( SECRETS_FAILED || COORDS_FAILED )); then
-  warn "A repository secret or variable was not set, so the loop would fail on its first run. Not enabling it."
-  SKIPPED+=("Variable $VARIABLE_NAME not set: fix the secrets and variables first, then gh variable set $VARIABLE_NAME --body true --repo $REPO")
-elif confirm "Set $VARIABLE_NAME=true on $REPO now?"; then
-  set_var "$VARIABLE_NAME" "true" || true
-else
-  SKIPPED+=("Variable $VARIABLE_NAME not set (when ready: gh variable set $VARIABLE_NAME --body true --repo $REPO)")
+  warn "A repository secret or variable was not set, so the loop would fail on its first run. Do not merge the caller yet."
+  SKIPPED+=("Do not merge the caller until the missing secrets and variables are set (see above); a run with an empty one fails")
+fi
+_switch="$(gh variable get "$VARIABLE_NAME" 2>/dev/null || true)"
+if [[ "$_switch" == false ]]; then
+  warn "$REPO has $VARIABLE_NAME=false, so the reviewer stays off."
+  if confirm "Delete $VARIABLE_NAME so the reviewer is on?"; then
+    gh variable delete "$VARIABLE_NAME" >/dev/null 2>&1 \
+      && printf '  %s✓ deleted%s GitHub variable %s\n' "$GREEN" "$RESET" "$VARIABLE_NAME" \
+      || SKIPPED+=("Variable $VARIABLE_NAME not deleted: gh variable delete $VARIABLE_NAME --repo $REPO")
+  else
+    SKIPPED+=("Variable $VARIABLE_NAME is false: the reviewer stays off (gh variable delete $VARIABLE_NAME --repo $REPO to turn it on)")
+  fi
 fi
 
 finish
-printf '  %sRollback%s  turn the loop off at any time by unsetting the variable:\n' "$BOLD" "$RESET"
-printf '      gh variable delete %s --repo %s\n' "$VARIABLE_NAME" "$REPO"
-note "The Apps and secrets can stay; with the variable unset the caller job is skipped."
+printf '  %sRollback%s  turn the loop off at any time by setting the variable to false:\n' "$BOLD" "$RESET"
+printf '      gh variable set %s --body false --repo %s\n' "$VARIABLE_NAME" "$REPO"
+note "The Apps and secrets can stay; with the variable false the caller job is skipped."
 printf '\n'

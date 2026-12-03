@@ -36,7 +36,7 @@ a secret or variable twice is harmless.
 | 4 | Credentials in the secret store | Make sure the seven secrets below exist in Infisical | Opens Infisical and lists the exact names and folders |
 | 5 | Machine identity | Create a Universal Auth identity with read access to those folders, copy its Client ID and Client Secret | Sets repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` over stdin; entry is hidden. Asks first if either secret already exists. Then sets repo variables `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG` from stage 2, asking first if one already holds another value |
 | 6 | Caller and prompts | Give a checkout path and a commit SHA of this repository | Fills `examples/caller.yml` (the caller reads the Infisical coordinates from the two variables, so they are not written into it), copies it and both prompt templates into the checkout, never overwriting without a yes |
-| 7 | Enable | Confirm | Sets repo variable `CI_CODE_REVIEWER_ENABLED=true`, last, and not at all if a secret or a coordinates variable was not set |
+| 7 | Before you merge | Merge the caller only now: it switches the reviewer on. If `CI_CODE_REVIEWER_ENABLED` is `false`, say whether to delete it | Sets nothing. Warns not to merge yet if a secret or a coordinates variable was not set; offers to delete `CI_CODE_REVIEWER_ENABLED` when it is `false` |
 
 ### App permissions
 
@@ -127,13 +127,15 @@ variable, or set them yourself.
 
 ## Roll back
 
-Unset the variable and the caller job is skipped:
+The reviewer is on by default once the caller is merged. Set the variable to `false` and the caller job
+is skipped:
 
 ```bash
-gh variable delete CI_CODE_REVIEWER_ENABLED --repo OWNER/NAME
+gh variable set CI_CODE_REVIEWER_ENABLED --body false --repo OWNER/NAME
 ```
 
-The Apps and secrets can stay in place.
+Delete the variable (or set it to anything but `false`) to turn it back on. The Apps and secrets can stay
+in place.
 
 ## Keeping it honest
 

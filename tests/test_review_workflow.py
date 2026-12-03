@@ -5,7 +5,9 @@ the responder's pushes must not be refused as a bot actor, agents must never hol
 over the verdict or the branch, and every non-green end state must reach a human.
 """
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -297,7 +299,8 @@ def test_review_is_opt_in_and_skips_drafts_and_forks(jobs):
     cond = jobs["claude-review"]["if"]
     # Opt-in is the caller's gate (the example caller), not this workflow's.
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
-    assert "vars.CI_CODE_REVIEWER_ENABLED == 'true'" in caller["jobs"]["review"]["if"]
+    assert "vars.CI_CODE_REVIEWER_ENABLED != 'false'" in caller["jobs"]["review"]["if"]
+    assert "== 'true'" not in caller["jobs"]["review"]["if"]
     assert "!github.event.pull_request.draft" in cond
     assert "github.event.pull_request.head.repo.full_name == github.repository" in cond
 
@@ -572,7 +575,6 @@ def test_a_skipped_review_leaves_the_later_jobs_and_the_verdict_alone(jobs):
     assert "has_bundle == 'true'" in str(jobs["push"]["if"])
     assert "needs.claude-review.result != 'skipped'" in str(jobs["report"]["if"])
     writers = [n for n, j in jobs.items() for s in j["steps"] if "context=review-verdict" in str(s.get("run", ""))]
-    assert "gate" not in writers
 
 
 def test_the_orchestrator_login_input_defaults_to_the_orchestrator_app():
@@ -596,3 +598,103 @@ def test_the_gate_carries_a_verdict_but_only_report_sets_it(jobs):
     # The round report is for a review that ran.
     round_step = next(s for s in jobs["report"]["steps"] if s.get("name") == "Report the round on the PR")
     assert "needs.claude-review.result != 'skipped'" in round_step["if"]
+
+
+# ---- the reviewer is on by default; only CI_CODE_REVIEWER_ENABLED=false turns it off -------------------
+
+REVIEW_GATE = (
+    "${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && "
+    "(github.event.action != 'edited' || github.event.changes.base != null) }}"
+)
+
+
+@pytest.mark.parametrize("path", ["examples/caller.yml", ".github/workflows/review.yml"])
+def test_the_caller_gate_is_on_unless_the_variable_is_false(path):
+    """Unset, 'true' or any other value runs the review; only 'false' skips it. `edited` is unchanged."""
+    root = Path(__file__).resolve().parents[1]
+    gate = yaml.safe_load((root / path).read_text(encoding="utf-8"))["jobs"]["review"]["if"]
+    assert gate == REVIEW_GATE
+
+
+# ---- an empty Infisical input fails early and by name (issue #77) ------------------------------------
+
+CHECK_STEP = "Check the secret store settings"
+CHECK_VARS = {
+    "DOMAIN": "infisical-domain",
+    "SLUG": "infisical-project-slug",
+    "CLIENT_ID": "INFISICAL_CLIENT_ID",
+    "CLIENT_SECRET": "INFISICAL_CLIENT_SECRET",
+}
+SENTINEL = "sentinel-value-must-not-print"
+
+
+def uses_infisical(job: dict) -> bool:
+    return any("Infisical/secrets-action@" in s.get("uses", "") for s in job["steps"])
+
+
+def test_every_job_that_fetches_from_infisical_checks_its_inputs_first(jobs):
+    fetching = {name for name, job in jobs.items() if uses_infisical(job)}
+    assert fetching == {"claude-review", "respond", "push", "report"}
+    for name in fetching:
+        steps = jobs[name]["steps"]
+        names = [s.get("name") for s in steps]
+        assert CHECK_STEP in names, name
+        first_fetch = next(i for i, s in enumerate(steps) if "Infisical/secrets-action@" in s.get("uses", ""))
+        assert names.index(CHECK_STEP) < first_fetch
+    names = [s.get("name") for s in jobs["claude-review"]["steps"]]
+    assert names.index(CHECK_STEP) < names.index("Mark review-verdict pending")
+
+
+def test_the_check_takes_values_through_env_and_never_expands_them_in_the_script(jobs):
+    for name in ("claude-review", "respond", "push", "report"):
+        s = next(x for x in jobs[name]["steps"] if x.get("name") == CHECK_STEP)
+        assert "${{" not in s["run"], "an expression inside run: is shell injection"
+        assert s["env"] == {
+            "DOMAIN": "${{ inputs.infisical-domain }}",
+            "SLUG": "${{ inputs.infisical-project-slug }}",
+            "CLIENT_ID": "${{ secrets.INFISICAL_CLIENT_ID }}",
+            "CLIENT_SECRET": "${{ secrets.INFISICAL_CLIENT_SECRET }}",
+        }
+        assert "if" not in s, "the check must not be conditional, or a fork or dependabot run changes state"
+
+
+def run_check(jobs, **empty) -> subprocess.CompletedProcess:
+    s = next(x for x in jobs["claude-review"]["steps"] if x.get("name") == CHECK_STEP)
+    env = {k: v for k, v in os.environ.items() if k not in CHECK_VARS}
+    env.update({k: ("" if k in empty else SENTINEL) for k in CHECK_VARS})
+    return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", s["run"]], env=env, capture_output=True, text=True, check=False)
+
+
+def test_the_check_passes_when_every_input_is_set(jobs):
+    proc = run_check(jobs)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "::error" not in proc.stdout
+
+
+@pytest.mark.parametrize("empty", list(CHECK_VARS))
+def test_the_check_fails_naming_only_the_empty_input_and_never_printing_values(jobs, empty):
+    proc = run_check(jobs, **{empty: True})
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "::error::" in out
+    assert CHECK_VARS[empty] in out
+    assert "set-up-ci-flows" in out
+    assert SENTINEL not in out
+    for other, label in CHECK_VARS.items():
+        if other != empty:
+            assert label not in out
+
+
+def test_the_check_names_every_empty_input_at_once(jobs):
+    proc = run_check(jobs, DOMAIN=True, CLIENT_SECRET=True)
+    out = proc.stdout
+    assert proc.returncode == 1
+    assert "infisical-domain" in out and "INFISICAL_CLIENT_SECRET" in out
+    assert "infisical-project-slug" not in out and "INFISICAL_CLIENT_ID" not in out
+
+
+def test_the_check_adds_no_new_run_on_forks_or_drafts(jobs):
+    """It is a step in jobs that already skip forks and drafts, so a fork PR stays skipped, not failed."""
+    cond = jobs["claude-review"]["if"]
+    assert "head.repo.full_name == github.repository" in cond and "!github.event.pull_request.draft" in cond
+    assert not uses_infisical(jobs["gate"])

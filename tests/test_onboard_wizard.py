@@ -79,20 +79,23 @@ def test_repo_variable_is_the_one_the_caller_gates_on():
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
     gate = caller["jobs"]["review"]["if"]
     var = re.search(r'^VARIABLE_NAME="(\w+)"', SCRIPT, re.M).group(1)
-    assert f"vars.{var} == 'true'" in gate
-    assert re.search(r'set_var "\$VARIABLE_NAME" "true"', SCRIPT)
+    assert f"vars.{var} != 'false'" in gate
+    # on by default: the wizard never sets the variable to true
+    assert not re.search(r'set_var "\$VARIABLE_NAME"', SCRIPT)
+    assert "--body true" not in SCRIPT
 
 
-def test_variable_is_set_after_both_secrets_and_the_caller_is_written():
+def test_secrets_and_coordinates_come_before_the_caller_is_written_and_nothing_enables_it():
     s = stages_part()
     secrets = [m.start() for m in re.finditer(r"^\s*set_secret ", s, re.M)]
-    var = s.index('set_var "$VARIABLE_NAME"')
     caller = s.index('_write_file "$_dest_caller"')
     assert len(secrets) == 2
-    assert max(secrets) < caller < var
-    assert s.count('set_var "$VARIABLE_NAME"') == 1  # the other set_var is the coordinates helper
-    # and behind a confirmation
-    assert re.search(r'(if|elif) confirm "Set \$VARIABLE_NAME=true[^\n]*\n\s*set_var', s)
+    assert max(secrets) < caller
+    assert s.index("set_coordinate INFISICAL_DOMAIN") < caller
+    assert s.index("set_coordinate INFISICAL_PROJECT_SLUG") < caller
+    assert 'set_var "$VARIABLE_NAME"' not in s
+    # an old 'false' is deleted only behind a confirmation
+    assert re.search(r'confirm "Delete \$VARIABLE_NAME[^\n]*\n\s*gh variable delete', s)
 
 
 def test_folder_defaults_match_the_workflow_inputs():
@@ -122,10 +125,10 @@ def test_caller_reads_the_infisical_coordinates_from_repository_variables():
     assert with_["infisical-domain"] == "${{ vars.INFISICAL_DOMAIN }}"
     assert with_["infisical-project-slug"] == "${{ vars.INFISICAL_PROJECT_SLUG }}"
     assert "your-infisical-host" not in caller and "your-project-slug" not in caller
-    # the wizard sets both variables before the enable variable
+    # the wizard sets both variables before the caller is written
     s = stages_part()
-    assert s.index('set_coordinate INFISICAL_DOMAIN') < s.index('set_var "$VARIABLE_NAME"')
-    assert s.index('set_coordinate INFISICAL_PROJECT_SLUG') < s.index('set_var "$VARIABLE_NAME"')
+    assert s.index('set_coordinate INFISICAL_DOMAIN') < s.index('_write_file "$_dest_caller"')
+    assert s.index('set_coordinate INFISICAL_PROJECT_SLUG') < s.index('_write_file "$_dest_caller"')
 
 
 def test_agent_prompt_templates_exist_and_default_paths_match():

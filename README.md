@@ -42,9 +42,12 @@ the owner can, and ends with a check that a real review happened
    repo variables `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG`.
 3. Copy [`examples/caller.yml`](examples/caller.yml) to `.github/workflows/claude-code-review.yml`
    and fill in the placeholder. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
+   The reviewer is **on by default** once this file is merged, so do steps 1 and 2 first: a run with an
+   empty secret or variable fails and names what is missing.
 4. Copy the two agent prompts from [`examples/`](examples) to `.agents/agents/` (merge them first: the loop reads them from the base branch) and edit the rules to
    fit the repository. They are templates; the parts marked "CI contract" are read by the workflow.
-5. Set the repository variable `CI_CODE_REVIEWER_ENABLED=true` when you want it on.
+5. To turn the reviewer off, set the repository variable `CI_CODE_REVIEWER_ENABLED=false`. Unset, or any
+   other value, leaves it on. Callers that pin an older commit keep the behaviour of that commit.
 
 Updating every repository is then a one-line bump of the pinned SHA in each caller.
 
