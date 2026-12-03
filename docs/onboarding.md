@@ -32,7 +32,7 @@ a secret or variable twice is harmless.
 | 4 | Credentials in the secret store | Make sure the seven secrets below exist in Infisical | Opens Infisical and lists the exact names and folders |
 | 5 | Machine identity | Create a Universal Auth identity with read access to those folders, copy its Client ID and Client Secret | Sets repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` over stdin; entry is hidden. Asks first if either secret already exists |
 | 6 | Caller and prompts | Give a checkout path and a commit SHA of this repository | Fills `examples/caller.yml`, copies it and both prompt templates into the checkout, never overwriting without a yes |
-| 7 | Enable | Confirm | Sets repo variable `CLAUDE_REVIEW_ENABLED=true`, last, and not at all if a secret was not set |
+| 7 | Enable | Confirm | Sets repo variable `CI_CODE_REVIEWER_ENABLED=true`, last, and not at all if a secret was not set |
 
 ### App permissions
 
@@ -124,7 +124,7 @@ yourself.
 Unset the variable and the caller job is skipped:
 
 ```bash
-gh variable delete CLAUDE_REVIEW_ENABLED --repo OWNER/NAME
+gh variable delete CI_CODE_REVIEWER_ENABLED --repo OWNER/NAME
 ```
 
 The Apps and secrets can stay in place.

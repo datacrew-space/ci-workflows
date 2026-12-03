@@ -29,8 +29,8 @@ permissions:
 
 jobs:
   review:
-    # Opt-in: set the repository variable CLAUDE_REVIEW_ENABLED=true once the secrets exist.
-    if: ${{ vars.CLAUDE_REVIEW_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base != null) }}
+    # Opt-in: set the repository variable CI_CODE_REVIEWER_ENABLED=true once the secrets exist.
+    if: ${{ vars.CI_CODE_REVIEWER_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base != null) }}
     uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@<COMMIT_SHA>
     with:
       tooling-ref: <COMMIT_SHA>

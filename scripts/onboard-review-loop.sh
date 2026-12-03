@@ -222,7 +222,7 @@ APPS=(ci-code-reviewer ci-review-responder ci-review-orchestrator)
 DEFAULT_RESPONDER_LOGIN="ci-review-responder"
 DEFAULT_RESPONDER_ID="355840606"
 CLAUDE_TOKEN_SECRET="CLAUDE_CODE_OAUTH_TOKEN"
-VARIABLE_NAME="CLAUDE_REVIEW_ENABLED"
+VARIABLE_NAME="CI_CODE_REVIEWER_ENABLED"
 
 # The exact permission set each App must be granted. An installation token can only be narrowed from
 # the App's own grant, so each list is the union over the tokens the workflow mints with that App.
