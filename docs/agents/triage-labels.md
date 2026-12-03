@@ -11,6 +11,5 @@ strings used in this repo's issue tracker.
 | `ready-for-human` | `ready-for-human`  | Requires human implementation            |
 | `wontfix`         | `wontfix`          | Will not be actioned                     |
 
-These labels are documented here only. They may not exist in the repository yet; a maintainer
-creates them in the GitHub UI or with `gh label create`. Until then, skills that apply a label
-will fail or skip it, so check with `gh label list` first.
+The labels may not exist in the repository yet. `bash scripts/ensure-triage-labels.sh OWNER/REPO`
+creates the missing ones and leaves existing ones alone; run it before skills apply a label.

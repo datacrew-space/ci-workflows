@@ -13,7 +13,9 @@ agent, status report). `README.md` explains usage; the header of
 - `skills/` agent skills. `skills/set-up-ci-flows/` is the one path to enable the CI agents in a
   repository (start there; it names each agent and its switch). `skills/connect-secrets-manager/`
   connects the secrets manager it needs. `skills/configure-repo-ci/` sets up or audits a repository's
-  CI, CD and branch configuration with this repository's conventions.
+  CI, CD and branch configuration with this repository's conventions. `skills/set-up-tickets/` adds the
+  triage labels, the `docs/agents` guides and the AGENTS.md block to a repository
+  (`scripts/ensure-triage-labels.sh`, `scripts/add-ticket-docs.sh`).
 - `scripts/check-ci-setup.sh OWNER/NAME` is a read-only check of a repository's review-loop setup.
 
 ## Commands
