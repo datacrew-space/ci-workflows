@@ -1,0 +1,72 @@
+name: CI
+
+# Copy to .github/workflows/ci.yml. Pin BOTH `uses:` refs and `tooling-ref` to the same commit SHA of
+# datacrew-space/ci-workflows. Self-hosted runners are chosen only for a private repository and trusted
+# accounts; see docs/select-runner.md. Keep self-hosted runners off public repositories regardless:
+# in a public repository a pull request can edit this file.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    uses: datacrew-space/ci-workflows/.github/workflows/select-runner.yml@<COMMIT_SHA>
+    permissions:
+      contents: read
+    with:
+      tooling-ref: <COMMIT_SHA>
+      trusted-runs-on: '["self-hosted","linux"]'
+      trusted-actors: '["trusted-user"]'
+
+  python-ci:
+    needs: runner
+    uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@<COMMIT_SHA>
+    permissions:
+      contents: read
+    with:
+      tooling-ref: <COMMIT_SHA>
+      runs-on: ${{ needs.runner.outputs.runs-on }}
+
+  own-job:
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}
+    timeout-minutes: 10
+    steps:
+      - run: echo "runs wherever the selector decided"
+
+  # The single required status check. It needs the selector and fails unless the selector succeeded: a
+  # skipped or failed selector must not let the gate pass. `if: always()` runs it even when a needed job
+  # failed. It runs on a hosted machine so it starts whatever the selector answers.
+  ci-ok:
+    name: ci-ok
+    needs: [runner, python-ci, own-job]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless the selector succeeded and nothing else failed
+        env:
+          RUNNER_RESULT: ${{ needs.runner.result }}
+          RESULTS: |
+            python-ci=${{ needs.python-ci.result }}
+            own-job=${{ needs.own-job.result }}
+        run: |
+          if [ "$RUNNER_RESULT" != "success" ]; then
+            echo "::error::Runner selection did not succeed (${RUNNER_RESULT})"
+            exit 1
+          fi
+          failed=""
+          while IFS='=' read -r job result; do
+            case "$result" in failure|cancelled) failed="$failed $job($result)" ;; esac
+          done <<<"$RESULTS"
+          if [ -n "$failed" ]; then
+            echo "::error::Not green:${failed}"
+            exit 1
+          fi
+          echo "All needed jobs passed."

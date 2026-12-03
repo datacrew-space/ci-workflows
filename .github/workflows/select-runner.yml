@@ -1,0 +1,68 @@
+name: Select runner (reusable)
+
+# A reusable workflow that picks the runner for a run: the caller's self-hosted label when the repository
+# is private and every account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise. The caller
+# passes the `runs-on` output to its own jobs (`fromJSON(needs.runner.outputs.runs-on)`) and to the shared
+# workflows' `runs-on` input. The decision is scripts/select_runner.py (tests/test_select_runner.py).
+#
+# A workflow sees which account acted, not which token it used. In a PUBLIC repository a pull request can
+# edit the caller file and so this check: it does not replace keeping self-hosted runners off public
+# repositories. See docs/select-runner.md.
+#
+# The selector job runs on a GitHub-hosted machine. Untrusted values (actor, pull request author and head)
+# reach the script only through `env`, and the script never prints them.
+
+on:
+  workflow_call:
+    inputs:
+      trusted-runs-on:
+        description: 'JSON `runs-on` value for self-hosted runs: a string or a non-empty list of strings. Empty means always hosted'
+        type: string
+        default: ''
+      trusted-actors:
+        description: JSON array of GitHub logins allowed to use self-hosted runners (case-insensitive)
+        type: string
+        default: '[]'
+      tooling-ref:
+        description: Ref (use a commit SHA) of this repository to take the script from
+        type: string
+        default: main
+    outputs:
+      runs-on:
+        description: 'JSON `runs-on` value, "ubuntu-latest" unless every condition holds'
+        value: ${{ jobs.select.outputs.runs-on }}
+
+permissions: {}
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # to check out the script from this tooling repository
+    outputs:
+      runs-on: ${{ steps.pick.outputs.runs-on }}
+    steps:
+      - name: Checkout the script (this tooling repository, not the caller)
+        uses: actions/checkout@v7
+        with:
+          repository: datacrew-space/ci-workflows
+          ref: ${{ inputs.tooling-ref }}
+          path: ci-tooling
+          sparse-checkout: scripts/select_runner.py
+          persist-credentials: false
+
+      - name: Pick the runner
+        id: pick
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+          REPO: ${{ github.repository }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          TRUSTED_RUNS_ON: ${{ inputs.trusted-runs-on }}
+          TRUSTED_ACTORS: ${{ inputs.trusted-actors }}
+        shell: bash
+        run: python3 -I ci-tooling/scripts/select_runner.py
