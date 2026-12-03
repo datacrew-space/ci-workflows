@@ -1,4 +1,4 @@
-name: CI
+name: CI with runner selection
 
 # Copy to .github/workflows/ci.yml. Pin BOTH `uses:` refs and `tooling-ref` to the same commit SHA of
 # datacrew-space/ci-workflows. Self-hosted runners are chosen only for a private repository and trusted
@@ -10,6 +10,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
+# A new push to a pull request cancels the run on the head it replaces; any other run gets its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
