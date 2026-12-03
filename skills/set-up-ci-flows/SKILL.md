@@ -9,6 +9,9 @@ This is the one path. It names each agent, says which switch turns it on, marks 
 agent or script can do it) or OWNER (only a person can), and ends with a check that proves a real review
 happened. [`configure-repo-ci`](../configure-repo-ci/SKILL.md) stays the general CI guide.
 
+This skill is the single list of what a repository adopts from this one: the CI callers, the reviewer
+(on by default), and ticket setup (step 8).
+
 ## Rules
 
 - **Never enter, print, or ask for a secret value in chat.** Names only. The owner pastes values into the
@@ -45,6 +48,7 @@ The steps below set up the first three (the review loop). The last three each ha
 | 5 | OWNER | **Merge that PR** the normal reviewed way, only after steps 1 to 3: merging the caller switches the reviewer on, and a run with an empty secret or variable fails. The workflow reads the prompts from the base branch, so they must merge first | `scripts/check-ci-setup.sh OWNER/NAME` finds the caller by its `uses: ...claude-code-review.yml@REF` line (any file name) and shows it, matching refs and the pin as PASS |
 | 6 | AUTO | **Check the switch.** The reviewer needs no variable. If `CI_CODE_REVIEWER_ENABLED` is `false` and the owner wants it on, delete it (`gh variable delete CI_CODE_REVIEWER_ENABLED --repo OWNER/NAME`). If the old `CLAUDE_REVIEW_ENABLED` is set, delete it too | The check shows `CI_CODE_REVIEWER_ENABLED` as PASS (unset or `true`) and no leftover warning |
 | 7 | AUTO | **Prove it with one real PR.** Open a small non-draft PR (or mark a draft ready) and wait for the workflow | `ci-code-reviewer[bot]` posted a review on it, and the check's "latest review" line is PASS. A run that was skipped or failed is not proof |
+| 8 | AUTO, after the owner agrees | **Set up tickets** with [`set-up-tickets`](../set-up-tickets/SKILL.md): the triage labels (the dispatcher needs `ready-for-agent`), the `docs/agents` guides and the AGENTS.md block | That skill's steps 3 and 4 are done: five labels listed, guides added or kept |
 
 Run the check any time; before step 7 the review line is MISSING by design:
 

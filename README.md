@@ -33,7 +33,8 @@ ends **green** (ready to merge) or **red** with a `needs-human` label. See the h
 each agent and the switch that turns it on, marks which steps an agent or script can do and which only
 the owner can, and ends with a check that a real review happened
 (`scripts/check-ci-setup.sh OWNER/NAME`). Connecting the secrets manager is its own skill,
-[`connect-secrets-manager`](skills/connect-secrets-manager/SKILL.md). The manual list, for reference:
+[`connect-secrets-manager`](skills/connect-secrets-manager/SKILL.md). Ticket setup (triage labels, `docs/agents`
+guides) is [`set-up-tickets`](skills/set-up-tickets/SKILL.md), reached from step 8 of that skill. The manual list, for reference:
 
 1. Create the three GitHub Apps (`ci-code-reviewer`, `ci-review-responder`, `ci-review-orchestrator`)
    and store their `*_APP_ID` / `*_PRIVATE_KEY` pairs, plus `CLAUDE_CODE_OAUTH_TOKEN`, in your
