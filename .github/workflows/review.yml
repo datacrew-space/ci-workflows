@@ -34,11 +34,11 @@ permissions:
 
 jobs:
   review:
-    # Opt-in: set the repository variable CI_CODE_REVIEWER_ENABLED=true once the repo secrets
-    # INFISICAL_CLIENT_ID/SECRET and the variables INFISICAL_DOMAIN and INFISICAL_PROJECT_SLUG exist and the
-    # three Apps are installed on this repository. This repository is public and its guards refuse private
+    # On by default: the reviewer runs unless the repository variable CI_CODE_REVIEWER_ENABLED is 'false'. It needs the repo
+    # secrets INFISICAL_CLIENT_ID/SECRET, the variables INFISICAL_DOMAIN and INFISICAL_PROJECT_SLUG and the
+    # three Apps installed on this repository. This repository is public and its guards refuse private
     # host and project names, so the Infisical coordinates are variables, not literals.
-    if: ${{ vars.CI_CODE_REVIEWER_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base != null) }}
+    if: ${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && (github.event.action != 'edited' || github.event.changes.base != null) }}
     uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@c382df46dff8241ebe8f06dabc58b9956ce11d57
     with:
       tooling-ref: c382df46dff8241ebe8f06dabc58b9956ce11d57

@@ -6,7 +6,11 @@
 #   UNKNOWN   a GitHub call failed, so nothing can be said (also makes a required item fail the run)
 #   WARN/INFO a leftover, a template in use, or a choice (never fails the run)
 # It calls only `gh secret list`, `gh variable list|get` and read-only `gh api` GETs. It asks for secret
-# NAMES, never values, and prints no value except the repository variable CI_CODE_REVIEWER_ENABLED.
+# NAMES, never values, and prints no value except the variable CI_CODE_REVIEWER_ENABLED.
+# The reviewer is ON by default: CI_CODE_REVIEWER_ENABLED unset, `true` or any other value is on (PASS);
+# only `false` turns it off, which is a WARN (it never fails the run, since off is a legitimate choice;
+# the "latest review" proof below still fails, because an off reviewer posts none).
+# Secrets and variables count when set on the repository or, if the token can see them, on its organization.
 # Usage: scripts/check-ci-setup.sh OWNER/NAME
 # Set CI_REVIEWER_LOGIN to the reviewer App's login (with [bot]) if you did not name it ci-code-reviewer.
 
@@ -54,13 +58,24 @@ if (( RC != 0 )); then
 else
   SECRETS_OK=1; SECRET_NAMES="$OUT"
 fi
+# Organization-level names visible to the repository (empty when the token cannot list them: a repository
+# admin often cannot, so a missing item is then reported with that caveat instead of as a plain MISSING).
+ORG_SECRET_NAMES=""; ORG_SECRETS_OK=0
+gh_try api "repos/$REPO/actions/organization-secrets" --jq '.secrets[].name'
+if (( RC == 0 )); then ORG_SECRETS_OK=1; ORG_SECRET_NAMES="$OUT"; fi
+ORG_VAR_NAMES=""; ORG_VARS_OK=0
+gh_try api "repos/$REPO/actions/organization-variables" --jq '.variables[].name'
+if (( RC == 0 )); then ORG_VARS_OK=1; ORG_VAR_NAMES="$OUT"; fi
+NOT_VISIBLE="not set on the repository; organization-level values are not visible to this token"
 for name in INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET; do
   if (( ! SECRETS_OK )); then
     report UNKNOWN "secret $name" "could not list secrets: needs admin rights on the repository" required
   elif grep -Fxq "$name" <<<"$SECRET_NAMES"; then
     report PASS "secret $name" "" required
+  elif grep -Fxq "$name" <<<"$ORG_SECRET_NAMES"; then
+    report PASS "secret $name" "organization-level" required
   else
-    report MISSING "secret $name" "" required
+    report MISSING "secret $name" "$( (( ORG_SECRETS_OK )) || echo "$NOT_VISIBLE")" required
   fi
 done
 
@@ -75,26 +90,44 @@ for name in INFISICAL_DOMAIN INFISICAL_PROJECT_SLUG; do
     report UNKNOWN "variable $name" "could not list variables" required
   elif grep -Fxq "$name" <<<"$VAR_NAMES"; then
     report PASS "variable $name" "" required
+  elif grep -Fxq "$name" <<<"$ORG_VAR_NAMES"; then
+    report PASS "variable $name" "organization-level" required
   else
-    report MISSING "variable $name" "" required
+    report MISSING "variable $name" "$( (( ORG_VARS_OK )) || echo "$NOT_VISIBLE")" required
   fi
 done
 
+# report_switch VALUE WHERE: the reviewer is on unless the value is exactly `false`.
+report_switch() {
+  if [[ "$1" == false ]]; then
+    report WARN "variable CI_CODE_REVIEWER_ENABLED" "false ($2): the reviewer is off; delete it or set it to anything else to turn it on"
+  elif [[ "$1" == true ]]; then
+    report PASS "variable CI_CODE_REVIEWER_ENABLED" "true ($2)"
+  else
+    report PASS "variable CI_CODE_REVIEWER_ENABLED" "$2 value: the reviewer is on (only false turns it off)"
+  fi
+}
 if (( ! VARS_OK )); then
   report UNKNOWN "variable CI_CODE_REVIEWER_ENABLED" "could not list variables" required
   report UNKNOWN "old variable CLAUDE_REVIEW_ENABLED" "could not list variables"
 else
+  # A repository variable overrides an organization one of the same name, as in a workflow's `vars`.
   if grep -Fxq CI_CODE_REVIEWER_ENABLED <<<"$VAR_NAMES"; then
     gh_try variable get CI_CODE_REVIEWER_ENABLED --repo "$REPO"
     if (( RC != 0 )); then
       report UNKNOWN "variable CI_CODE_REVIEWER_ENABLED" "could not read it" required
-    elif [[ "$OUT" == true ]]; then
-      report PASS "variable CI_CODE_REVIEWER_ENABLED" "true" required
     else
-      report MISSING "variable CI_CODE_REVIEWER_ENABLED" "set, but not to true: the reviewer is off" required
+      report_switch "$OUT" repository
+    fi
+  elif grep -Fxq CI_CODE_REVIEWER_ENABLED <<<"$ORG_VAR_NAMES"; then
+    gh_try api "repos/$REPO/actions/organization-variables" --jq '.variables[] | select(.name == "CI_CODE_REVIEWER_ENABLED") | .value'
+    if (( RC != 0 )); then
+      report UNKNOWN "variable CI_CODE_REVIEWER_ENABLED" "could not read the organization value" required
+    else
+      report_switch "$OUT" organization
     fi
   else
-    report MISSING "variable CI_CODE_REVIEWER_ENABLED" "the reviewer is off until it is true" required
+    report PASS "variable CI_CODE_REVIEWER_ENABLED" "unset: the reviewer is on by default"
   fi
   if grep -Fxq CLAUDE_REVIEW_ENABLED <<<"$VAR_NAMES"; then
     report WARN "old variable CLAUDE_REVIEW_ENABLED" "leftover from before the rename; delete it once CI_CODE_REVIEWER_ENABLED works"

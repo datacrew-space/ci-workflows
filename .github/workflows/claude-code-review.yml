@@ -266,7 +266,7 @@ jobs:
   claude-review:
     name: datacrew-ci-review
     needs: gate
-    # Opt-in belongs to the caller (gate the calling job). Not drafts, and never fork PRs: this runs
+    # The caller decides whether it runs (gate the calling job). Not drafts, and never fork PRs: this runs
     # with a token. Not when the gate found a finished verdict for this head.
     if: >-
       ${{ needs.gate.outputs.skip != 'true'
@@ -284,6 +284,36 @@ jobs:
       statuses: write
 
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -628,6 +658,36 @@ jobs:
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       - name: Fetch the Claude Code OAuth token
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
@@ -885,6 +945,36 @@ jobs:
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       # The reviewed commit (not the branch tip), no stored credentials; contains no agent output.
       # The helper scripts come from THIS repository at a pinned ref, never from the PR under review.
       # actions/checkout only accepts a path inside the workspace, and the workspace is where the agent
@@ -1008,6 +1098,36 @@ jobs:
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       # The helper scripts come from THIS repository at a pinned ref, never from the PR under review.
       # actions/checkout only accepts a path inside the workspace, and the workspace is where the agent
       # may write, so the tooling is fetched by hand into the runner temp dir. The repository is public:

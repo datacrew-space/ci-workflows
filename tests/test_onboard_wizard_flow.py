@@ -122,7 +122,7 @@ class Run:
         return self.target / ".github" / "workflows" / "claude-code-review.yml"
 
 
-def answers(run: Run, *, installed="y", responder="", overwrite_secrets=None, files=(), enable="y", bot_id=None):
+def answers(run: Run, *, installed="y", responder="", overwrite_secrets=None, files=(), delete_off=None, bot_id=None):
     """The prompts in order. `files` are the answers to the 'exists. Overwrite?' prompts."""
     a = [
         "",  # banner
@@ -147,7 +147,8 @@ def answers(run: Run, *, installed="y", responder="", overwrite_secrets=None, fi
     a += [str(run.target), SHA]
     a += list(files)
     a += [""]  # prompts edited
-    a += [enable]
+    if delete_off is not None:
+        a.append(delete_off)  # asked only when CI_CODE_REVIEWER_ENABLED is 'false'
     return a
 
 
@@ -163,7 +164,7 @@ def test_happy_path_sets_both_secrets_over_stdin_and_never_on_argv(run):
     assert run.stdin_of("INFISICAL_CLIENT_SECRET") == CLIENT_SECRET
     assert CLIENT_ID not in run.calls() and CLIENT_SECRET not in run.calls()
     assert CLIENT_ID not in proc.stdout + proc.stderr and CLIENT_SECRET not in proc.stdout + proc.stderr
-    assert "gh variable set CI_CODE_REVIEWER_ENABLED --body true" in run.calls()
+    assert "CI_CODE_REVIEWER_ENABLED" not in run.calls().replace("variable get CI_CODE_REVIEWER_ENABLED", "")
     assert run.caller.is_file()
 
 
@@ -171,10 +172,10 @@ def variable_set_order(run: Run) -> list[str]:
     return [line.split()[3] for line in run.calls().splitlines() if line.startswith("gh variable set")]
 
 
-def test_the_coordinates_become_repository_variables_set_before_the_enable_variable(run):
+def test_the_coordinates_become_repository_variables_and_the_wizard_sets_no_switch(run):
     proc = run.go(answers(run))
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert variable_set_order(run) == ["INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG", "CI_CODE_REVIEWER_ENABLED"]
+    assert variable_set_order(run) == ["INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG"]
     calls = run.calls()
     assert "gh variable set INFISICAL_DOMAIN --body https://secrets.example.invalid" in calls
     assert "gh variable set INFISICAL_PROJECT_SLUG --body proj" in calls
@@ -201,11 +202,38 @@ def test_an_existing_variable_with_the_same_value_is_not_asked_about(run):
     assert "INFISICAL_DOMAIN" in variable_set_order(run)
 
 
-def test_a_failed_coordinates_variable_does_not_enable_the_loop(run):
+def test_a_failed_coordinates_variable_says_not_to_merge_the_caller_yet(run):
     proc = run.go(answers(run), var_set_fail="INFISICAL_DOMAIN")
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "Not enabling it" in proc.stdout
+    assert "Do not merge the caller yet" in proc.stdout
     assert "CI_CODE_REVIEWER_ENABLED" not in variable_set_order(run)
+
+
+@pytest.mark.parametrize("value", ["", "true", "maybe"])
+def test_an_unset_true_or_other_switch_is_left_alone_and_not_asked_about(run, value):
+    proc = run.go(answers(run), variables=f"CI_CODE_REVIEWER_ENABLED={value}" if value else "")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "variable delete" not in run.calls()
+    assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()
+    assert "Delete CI_CODE_REVIEWER_ENABLED" not in proc.stdout
+
+
+def test_a_false_switch_is_deleted_after_a_yes(run):
+    proc = run.go(answers(run, delete_off="y"), variables="CI_CODE_REVIEWER_ENABLED=false")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "gh variable delete CI_CODE_REVIEWER_ENABLED" in run.calls()
+
+
+def test_a_false_switch_is_kept_after_a_no_and_reported(run):
+    proc = run.go(answers(run, delete_off="n"), variables="CI_CODE_REVIEWER_ENABLED=false")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "variable delete" not in run.calls()
+    assert "the reviewer stays off" in proc.stdout
+
+
+def test_the_rollback_hint_sets_the_variable_to_false(run):
+    proc = run.go(answers(run))
+    assert "gh variable set CI_CODE_REVIEWER_ENABLED --body false" in proc.stdout
 
 
 def test_every_gh_call_targets_the_named_repository(run):
@@ -224,10 +252,11 @@ def test_every_gh_call_targets_the_named_repository(run):
 
 
 def test_existing_secrets_are_not_overwritten_without_a_yes(run):
-    proc = run.go(answers(run, overwrite_secrets="n", enable="y"), secrets="INFISICAL_CLIENT_ID OTHER")
+    proc = run.go(answers(run, overwrite_secrets="n"), secrets="INFISICAL_CLIENT_ID OTHER")
     assert proc.returncode == 0, proc.stderr
     assert "gh secret set" not in run.calls()
-    assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()  # not enabled after skipping the secrets
+    assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()
+    assert "Do not merge the caller yet" in proc.stdout  # skipping the secrets: told not to merge
     assert "left as they were" in proc.stdout
 
 
@@ -237,11 +266,11 @@ def test_existing_secrets_are_overwritten_after_a_yes(run):
     assert run.stdin_of("INFISICAL_CLIENT_ID") == CLIENT_ID
 
 
-def test_a_failed_secret_shows_gh_s_error_and_does_not_enable_the_loop(run):
+def test_a_failed_secret_shows_gh_s_error_and_says_not_to_merge_the_caller_yet(run):
     proc = run.go(answers(run), set_fail=True)
     assert proc.returncode == 0, proc.stderr
     assert "HTTP 403" in proc.stdout + proc.stderr
-    assert "Not enabling it" in proc.stdout
+    assert "Do not merge the caller yet" in proc.stdout
     assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()
     assert CLIENT_SECRET not in proc.stdout + proc.stderr
 
@@ -337,7 +366,7 @@ def test_a_new_owner_can_create_their_responder_app_before_its_bot_id_exists(run
 
 
 def test_when_the_secret_list_fails_the_wizard_asks_instead_of_overwriting(run):
-    proc = run.go(answers(run, overwrite_secrets="n", enable="y"), list_fail=True)
+    proc = run.go(answers(run, overwrite_secrets="n"), list_fail=True)
     assert proc.returncode == 0, proc.stderr
     assert "gh secret set" not in run.calls()
     assert "left as they were" in proc.stdout

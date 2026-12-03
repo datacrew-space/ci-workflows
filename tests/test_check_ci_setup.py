@@ -17,7 +17,7 @@ SHA = "b" * 40
 REVIEWER = "ci-code-reviewer[bot]"
 SENTINEL = "https://sentinel-host.example.invalid"
 
-# FAIL is a comma list of the calls that fail with HTTP 500: secrets, variables, repo, list, caller, pulls, reviews.
+# FAIL is a comma list of the calls that fail with HTTP 500: secrets, variables, orgsecrets, orgvars, repo, list, caller, pulls, reviews.
 GH_STUB = r"""#!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 fails() { case ",${STUB_FAIL:-}," in *",$1,"*) echo "HTTP 500: server error" >&2; exit 1 ;; esac; }
@@ -31,6 +31,14 @@ case "$1 $2" in
 esac
 if [ "$1" = api ]; then
   case "$2" in
+    repos/o/r/actions/organization-secrets) fails orgsecrets; for n in ${STUB_ORG_SECRETS:-}; do echo "$n"; done; exit 0 ;;
+    repos/o/r/actions/organization-variables)
+      fails orgvars
+      case "$*" in
+        *select*) for kv in ${STUB_ORG_VARS:-}; do if [ "${kv%%=*}" = CI_CODE_REVIEWER_ENABLED ]; then echo "${kv#*=}"; fi; done ;;
+        *) for kv in ${STUB_ORG_VARS:-}; do echo "${kv%%=*}"; done ;;
+      esac
+      exit 0 ;;
     repos/o/r) fails repo; echo main; exit 0 ;;
     repos/o/r/contents/.github/workflows\?*)
       fails list
@@ -63,7 +71,9 @@ exit 3
 
 GOOD = {
     "secrets": "INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET",
-    "variables": f"INFISICAL_DOMAIN={SENTINEL} INFISICAL_PROJECT_SLUG=proj CI_CODE_REVIEWER_ENABLED=true",
+    "variables": f"INFISICAL_DOMAIN={SENTINEL} INFISICAL_PROJECT_SLUG=proj",
+    "org_secrets": "",
+    "org_vars": "",
     "prompts": ".agents/agents/code-reviewer.md .agents/agents/review-responder.md",
     "prs": "12 11 10",
     "review_pr": "11",
@@ -101,6 +111,8 @@ def check(tmp_path):
             STUB_CALLER=caller.as_posix(),
             STUB_SECRETS=cfg["secrets"],
             STUB_VARS=cfg["variables"],
+            STUB_ORG_SECRETS=cfg["org_secrets"],
+            STUB_ORG_VARS=cfg["org_vars"],
             STUB_PROMPTS=cfg["prompts"],
             STUB_PRS=cfg["prs"],
             STUB_REVIEW_PR=cfg["review_pr"],
@@ -141,7 +153,7 @@ def test_it_is_read_only_and_never_prints_a_value(check):
     for line in check.calls().splitlines():
         assert line.startswith(("gh secret list", "gh variable list", "gh variable get", "gh api ")), line
         assert " set" not in line and "delete" not in line and "-X" not in line and "--method" not in line
-    assert "variable get CI_CODE_REVIEWER_ENABLED" in check.calls()
+    assert "variable get CI_CODE_REVIEWER_ENABLED" not in check.calls()  # unset: nothing to read
     assert "variable get INFISICAL_DOMAIN" not in check.calls()
 
 
@@ -153,7 +165,7 @@ def test_a_missing_secret_fails_by_name(check, name):
     assert status_of(out, f"secret {name}") == "MISSING"
 
 
-@pytest.mark.parametrize("name", ["INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG", "CI_CODE_REVIEWER_ENABLED"])
+@pytest.mark.parametrize("name", ["INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG"])
 def test_a_missing_variable_fails_by_name(check, name):
     present = " ".join(kv for kv in GOOD["variables"].split() if not kv.startswith(name + "="))
     code, out, _ = check(caller_body=caller_text(), variables=present)
@@ -161,10 +173,64 @@ def test_a_missing_variable_fails_by_name(check, name):
     assert status_of(out, f"variable {name}") == "MISSING"
 
 
-def test_an_enable_variable_that_is_not_true_is_missing(check):
-    code, out, _ = check(caller_body=caller_text(), variables=GOOD["variables"].replace("ENABLED=true", "ENABLED=false"))
+def switch_line(out: str) -> str:
+    return next(ln for ln in out.splitlines() if "variable CI_CODE_REVIEWER_ENABLED" in ln)
+
+
+def test_an_unset_switch_is_on_by_default_and_passes(check):
+    code, out, _ = check(caller_body=caller_text())
+    assert code == 0, out
+    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "PASS"
+    assert "on by default" in switch_line(out)
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "yes", "0"])
+def test_any_switch_value_but_false_is_on(check, value):
+    code, out, _ = check(caller_body=caller_text(), variables=f"{GOOD['variables']} CI_CODE_REVIEWER_ENABLED={value}")
+    assert code == 0, out
+    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "PASS"
+
+
+def test_a_false_switch_is_reported_off_as_a_warning_that_does_not_fail_the_run(check):
+    code, out, _ = check(caller_body=caller_text(), variables=f"{GOOD['variables']} CI_CODE_REVIEWER_ENABLED=false")
+    assert code == 0, out
+    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "WARN"
+    assert "reviewer is off" in switch_line(out)
+
+
+def test_an_organization_false_switch_is_off_and_a_repository_value_overrides_it(check):
+    code, out, _ = check(caller_body=caller_text(), org_vars="CI_CODE_REVIEWER_ENABLED=false")
+    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "WARN" and "organization" in switch_line(out)
+    code, out, _ = check(
+        caller_body=caller_text(), org_vars="CI_CODE_REVIEWER_ENABLED=false",
+        variables=f"{GOOD['variables']} CI_CODE_REVIEWER_ENABLED=true",
+    )
+    assert code == 0, out
+    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "PASS" and "repository" in switch_line(out)
+
+
+def test_organization_level_secrets_and_variables_count(check):
+    code, out, _ = check(
+        caller_body=caller_text(),
+        secrets="",
+        variables="",
+        org_secrets=GOOD["secrets"],
+        org_vars=f"INFISICAL_DOMAIN={SENTINEL} INFISICAL_PROJECT_SLUG=proj",
+    )
+    assert code == 0, out
+    assert "organization-level" in out
+    assert SENTINEL not in out
+    for item in ("secret INFISICAL_CLIENT_ID", "variable INFISICAL_DOMAIN"):
+        assert status_of(out, item) == "PASS"
+
+
+def test_a_missing_item_says_when_org_values_are_not_visible(check):
+    code, out, _ = check(caller_body=caller_text(), secrets="INFISICAL_CLIENT_ID", fail="orgsecrets")
     assert code == 1
-    assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "MISSING"
+    assert status_of(out, "secret INFISICAL_CLIENT_SECRET") == "MISSING"
+    assert "organization-level values are not visible" in out
+    code, out, _ = check(caller_body=caller_text(), secrets="INFISICAL_CLIENT_ID")  # org list visible and empty
+    assert "not visible" not in out
 
 
 def test_a_failed_secret_list_is_unknown_not_missing_or_pass(check):
