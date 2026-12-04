@@ -233,7 +233,13 @@ def test_the_job_is_decide_checkout_fetch_token_run_claude(job):
         "claude_code_oauth_token",
         "trigger_phrase",
         "additional_permissions",
+        "claude_args",
     }, "extra inputs such as allowed_bots or allowed_non_write_users switch off the action's own checks"
+
+
+def test_claude_args_carry_only_the_model_policy(job):
+    """The one extra input is the model policy (docs/model-policy.md); a tool or permission flag here would widen the agent."""
+    assert job["steps"][3]["with"]["claude_args"] == "--model sonnet --advisor opus"
 
 
 def test_every_action_is_pinned_by_commit_sha(job):
