@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from test_public_repo_guards import IDENT, NOREPLY, PERSONAL, TERMS, commit, git, out, repo, run  # noqa: F401
+from test_public_repo_guards import DENYLIST, IDENT, _env, NOREPLY, PERSONAL, TERMS, commit, git, out, repo, run  # noqa: F401
 
 NAMES = {"GIT_AUTHOR_NAME": "t", "GIT_COMMITTER_NAME": "t"}
 
@@ -122,3 +122,32 @@ def test_allowed_email_regex_is_case_insensitive(repo):
     assert run(IDENT, repo, "--identity", **e).returncode == 1
     r = run(IDENT, repo, "--identity", ALLOWED_EMAIL_REGEX="@Example\\.ORG$|@users\\.noreply\\.github\\.com$", **e)
     assert r.returncode == 0, out(r)
+
+
+def stdin_scan(repo: Path, text: str, *, terms: str | None = None, label: str = "issue #1"):
+    """Run `check-private-terms.sh --require --stdin LABEL` with `text` on stdin."""
+    env = _env()
+    env["PRIVATE_TERMS"] = DENYLIST if terms is None else terms
+    return subprocess.run(
+        ["bash", str(TERMS), "--require", "--stdin", label],
+        cwd=repo, input=text, capture_output=True, text=True, env=env, check=False,
+    )
+
+
+def test_stdin_mode_flags_a_term_and_names_the_label_not_the_text(repo):
+    r = stdin_scan(repo, "an ordinary line\nthe zebra-corp roadmap\n")
+    assert r.returncode == 1
+    assert "issue #1" in out(r) and "zebra" not in out(r).lower()
+
+
+def test_stdin_mode_treats_markdown_heading_lines_as_text(repo):
+    assert stdin_scan(repo, "# zebra-corp plans\n").returncode == 1
+
+
+def test_stdin_mode_passes_clean_text_and_handles_crlf(repo):
+    assert stdin_scan(repo, "nothing to see\r\nstill nothing\r\n").returncode == 0
+    assert stdin_scan(repo, "zebra-corp\r\n").returncode == 1
+
+
+def test_stdin_mode_with_require_and_a_comment_only_denylist_fails_closed(repo):
+    assert stdin_scan(repo, "anything\n", terms="# only a comment\n").returncode == 2
