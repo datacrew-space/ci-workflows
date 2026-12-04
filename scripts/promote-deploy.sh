@@ -25,7 +25,7 @@
 # when set. result is "promoted" or "noop". previous is the sha deploy pointed at before, if any.
 # Exit: 0 promoted or no-op, 2 bad configuration, 3 sha not on main, 4 deploy is not an ancestor of
 # sha (not a fast-forward), 5 tag exists on another commit, 6 push failed.
-set -uo pipefail
+set -euo pipefail
 
 die() {
   echo "::error::$2" >&2
