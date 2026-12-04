@@ -47,7 +47,13 @@ jobs:
       runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
       reviewer-agent: .agents/agents/code-reviewer.md
       responder-agent: .agents/agents/review-responder.md
-      # No push-runs-on: the responder stays off, so the loop reviews but never pushes fixes.
+      # Renovate opens the dependency PRs; without this the action refuses to run for it ("non-human
+      # actor") and the review dies as a tooling failure. Only this bot, never `*`.
+      allowed-bots: renovate
+      # The responder answers a first "changes requested" and may push small fixes to the PR branch.
+      # The push runs on a runner label that differs from `runs-on`; this public repository uses
+      # GitHub-hosted runners, and every hosted job is its own fresh VM.
+      push-runs-on: '"ubuntu-24.04"'
     secrets:
       INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
       INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
