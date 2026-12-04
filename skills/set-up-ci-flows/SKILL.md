@@ -68,6 +68,31 @@ yes, set the caller's `push-runs-on` input (a PR to the caller), on a runner lab
 `runs-on`; see the comments in [`examples/caller.yml`](../../examples/caller.yml) and the isolation note in
 the workflow header. The check reports it as ON or OFF.
 
+## When the repository moves to a new owner
+
+Transferring or renaming a repository that already has these flows keeps the callers working but can
+leave stale paths. After the move, an agent checks each item; the owner does the OWNER ones.
+
+1. **OWNER:** run the exposure scan first (secrets, personal data, private names across the whole
+   history). A real hit means rotate and clean up before the repository is widened.
+2. **OWNER:** transfer and rename in one call, as the repository's admin:
+   `gh api -X POST repos/OLD_OWNER/OLD_NAME/transfer -f new_owner=NEW_OWNER -f new_name=NEW_NAME`.
+   Wait until `repos/NEW_OWNER/NEW_NAME` resolves. Never create a new repository under the old name:
+   that breaks the redirect.
+3. **AUTO:** confirm the repository variables from step 1 and the runner variable are still set. They
+   came across in the one transfer checked, so verify rather than assume.
+4. **OWNER:** confirm the secrets from step 1, the three Apps (installed on the new location) and branch
+   protection (the required check keeps its name and app) still hold. Whether secrets survive a transfer
+   is unverified here.
+5. **AUTO:** self-hosted runners are bound to a repository. Confirm each is online under the new path,
+   and update whatever inventory or script registers them, because it still names the old path and works
+   only through the redirect until updated.
+6. **AUTO:** update every reference to the old `OLD_OWNER/OLD_NAME`: clone URLs, docs, comments, package
+   metadata, and `.agents/upstream.yaml` in the moved repository and in every repository that lists it as
+   an upstream.
+7. **AUTO:** prove it with one real PR (step 7 above). A skipped or seconds-long run means a runner or
+   variable is wrong.
+
 ## If a step fails
 
 - No review bot comments: run the check and read the first MISSING or UNKNOWN line. Then read the run
