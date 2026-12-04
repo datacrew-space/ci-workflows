@@ -49,18 +49,42 @@ the chain upward.
   nothing private from the child may appear in either.
 - **`sync`** moves the pin to a newer parent commit and shows the diff for every locked file.
 
-## Engine: open
+## Engine
 
-Whether the seeded and update half uses an existing template tool (Copier, Cruft) or our own script
-is decided after the evaluation in the pull request that follows this one. This ADR is complete
-without it: the lock, the three kinds and the enforcement rules hold either way. The engine choice
-lands in this ADR before it is marked accepted, not as an addendum.
+The scaffold lock is our own file and the single record of inheritance. We build the lock, the
+drift check, `promote`, `sync` and the layered-file generator ourselves, and we do not depend on
+Copier or Cruft for existing repositories. Copier stays a candidate for seeding brand-new children
+only, to be revisited after the pilots.
+
+Why, from the evaluation (read 2026-12-04):
+
+- **Adopting a hand-copied repository is not first-class in Copier.** The adoption command is an
+  open proposal (<https://github.com/copier-org/copier/issues/2486>). The workarounds are a forced
+  re-copy or a hand-written `.copier-answers.yml` that points at the parent commit the copy came
+  from. Retroactive adoption is our main need.
+- **Chaining is hand-wired.** Two levels of template work only through meta-templates, one answers
+  file per level (<https://github.com/copier-org/copier/issues/934>, open).
+- **No drift detection.** `copier check-update` only reports that a newer template exists. Cruft's
+  `diff --exit-code` fails on local differences but has no notion of parent-owned versus child-owned
+  text.
+- **No layering and no per-file "never edit" flag.** `_skip_if_exists` gives the seeded behaviour
+  only. Base-plus-addendum is not supported.
+- **A second record.** Copier's answers file would sit beside our lock and have to be kept in step
+  with it, for a benefit limited to the seeded half.
+- Health: Copier is maintained (9.19.1, 2026-10-13, Python 3.10 or newer, about 95 open issues).
+  Cruft's last release is 2024-12-25. Windows support is unconfirmed for both.
+
+What we build: the lock and its hash check, the layered-file generator, `promote`, `sync`, and a
+script that finds the parent commit each existing copy came from. What stays outside any tool:
+referenced files (`uses: ...@sha` and hooks).
 
 ## Considered options
 
 - **Keep copying and rely on review.** Rejected: it is the current state, and it drifted.
 - **Make every layered file a reference.** Rejected: a plugin agent and a repository's own
   `AGENTS.md` must exist as files in the child.
+- **Copier or Cruft as the engine.** Rejected for existing repositories, for the reasons under
+  *Engine*; kept as a candidate for seeding new children.
 - **A monorepo.** Rejected: children are separate repositories with their own owners and release
   cycles.
 
