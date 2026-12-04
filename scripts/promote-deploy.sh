@@ -95,7 +95,7 @@ fi
 refspecs=()
 refspecs+=("${sha}:refs/heads/${deploy_branch}")
 if [ "$push_tag" = 1 ]; then
-  git update-ref "refs/tags/${tag}" "$sha"
+  git update-ref "refs/tags/${tag}" "$sha" || die 2 "could not create the local tag ${tag}"
   refspecs+=("refs/tags/${tag}:refs/tags/${tag}")
 fi
 
