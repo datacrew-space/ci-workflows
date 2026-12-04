@@ -234,3 +234,75 @@ def test_the_docs_state_the_public_repository_limit():
     text = (ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8")
     assert "public repository a pull request can edit this check" in text
     assert "keeping self-hosted runners off public" in text
+
+
+# --- config.yaml ---------------------------------------------------------------------------------------
+
+CONFIG = """name: my repo
+unrelated: [1, 2]
+runners:
+  self-hosted: [self-hosted, linux]  # the local fleet
+  trusted-actors:
+    - trusted-user
+    - "Other-User"
+after: true
+"""
+
+
+def with_config(tmp_path: Path, text: str, **override: str) -> dict[str, str]:
+    path = tmp_path / "config.yaml"
+    path.write_text(text, encoding="utf-8", newline="")
+    return {**TRUSTED_PUSH, "TRUSTED_RUNS_ON": "", "TRUSTED_ACTORS": "[]", "CONFIG_FILE": str(path), **override}
+
+
+def test_config_supplies_the_label_and_the_trusted_actors(tmp_path):
+    assert run(tmp_path, with_config(tmp_path, CONFIG))[0] == SELF
+    assert run(tmp_path, with_config(tmp_path, CONFIG, ACTOR="other-user", TRIGGERING_ACTOR="other-user"))[0] == SELF
+
+
+def test_an_actor_missing_from_config_is_hosted(tmp_path):
+    env = with_config(tmp_path, CONFIG, ACTOR="stranger", TRIGGERING_ACTOR="stranger")
+    assert run(tmp_path, env)[0] == HOSTED
+
+
+def test_an_input_that_is_set_wins_over_config(tmp_path):
+    env = with_config(tmp_path, CONFIG, TRUSTED_ACTORS='["someone-else"]')
+    assert run(tmp_path, env)[0] == HOSTED
+    env = with_config(tmp_path, CONFIG, TRUSTED_RUNS_ON='"local-fleet"')
+    assert run(tmp_path, env)[0] == '"local-fleet"'
+
+
+def test_a_missing_file_or_no_runners_block_changes_nothing(tmp_path):
+    assert run(tmp_path, {**with_config(tmp_path, CONFIG), "CONFIG_FILE": str(tmp_path / "gone.yaml")})[0] == HOSTED
+    assert run(tmp_path, with_config(tmp_path, "name: x\n"))[0] == HOSTED
+    # inputs alone still work with no file, as before
+    assert run(tmp_path, {**TRUSTED_PUSH, "CONFIG_FILE": str(tmp_path / "gone.yaml")})[0] == SELF
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "runners:\n\tself-hosted: [a]\n  trusted-actors: [trusted-user]\n",  # tab
+        "runners:\n  self-hosted: [a]\n  trusted-actors: [trusted-user]\nrunners:\n",  # repeated block
+        "runners:\n  self-hosted: [a]\n  self-hosted: [b]\n  trusted-actors: [trusted-user]\n",  # repeated key
+        "runners:\n  self-hosted: [a]\n  extra: 1\n  trusted-actors: [trusted-user]\n",  # unknown key
+        "runners:\n  self-hosted: [a]\n  trusted-actors: trusted-user\n",  # actors must be a list
+        "runners:\n  self-hosted: [a\n  trusted-actors: [trusted-user]\n",  # unclosed list
+        "runners:\n  self-hosted: [a]\n  trusted-actors: [*]\n",  # alias or glob
+        "runners:\n  self-hosted: [a]\n  trusted-actors: [trusted-user, {x: 1}]\n",  # nested
+    ],
+)
+def test_a_config_that_does_not_fit_the_shape_gives_hosted(tmp_path, text):
+    assert run(tmp_path, with_config(tmp_path, text))[0] == HOSTED
+
+
+def test_the_workflow_reads_config_from_the_base_commit_without_credentials(doc):
+    steps = doc["jobs"]["select"]["steps"]
+    (checkout,) = [s for s in steps if "config.yaml" in s.get("name", "")]
+    assert checkout["with"]["repository"] == "${{ github.repository }}"
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.sha }}"
+    assert checkout["with"]["sparse-checkout"] == "config.yaml"
+    assert checkout["with"]["persist-credentials"] is False
+    pick = next(s for s in steps if s.get("id") == "pick")
+    assert pick["env"]["CONFIG_FILE"] == "caller-config/config.yaml"
+    assert steps.index(checkout) < steps.index(pick)

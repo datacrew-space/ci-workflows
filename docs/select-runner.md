@@ -18,12 +18,32 @@ Anything else, including malformed JSON or a missing value, gives `"ubuntu-lates
 case-insensitively. A re-run by someone else changes `triggering_actor`, so an outsider re-running a
 trusted run is hosted.
 
+## Set it in config.yaml
+
+Instead of passing inputs in the workflow file, put the same two values in your repository's
+`config.yaml`:
+
+```yaml
+runners:
+  self-hosted: [self-hosted, linux]          # a label, or a list of labels
+  trusted-actors: [jaewilson07, alix-at-dc]  # or a block list, one "- login" per line
+```
+
+- An input you do set (`trusted-runs-on`, or `trusted-actors` other than `[]`) wins over the file.
+- Other keys in `config.yaml` are ignored, so it can hold anything else your repository keeps there.
+- The file is read from the **base commit** of a pull request, and from the pushed commit for other
+  events. A pull request cannot edit its own entry.
+- Only this shape is read. A tab, a repeated key, an unknown key under `runners:` or a value that is
+  not a plain list or label gives no values from the file, so the answer is hosted. Check the log line:
+  it names the first failed condition, such as `no-valid-self-hosted-label`.
+- No file, or no `runners:` block, changes nothing: hosted unless you pass inputs.
+
 ## Interface
 
 | Input | Default | Meaning |
 |---|---|---|
-| `trusted-runs-on` | `''` | JSON `runs-on` for self-hosted runs, for example `'["self-hosted","linux"]'`. Empty means always hosted |
-| `trusted-actors` | `'[]'` | JSON array of logins, for example `'["trusted-user"]'` |
+| `trusted-runs-on` | `''` | JSON `runs-on` for self-hosted runs, for example `'["self-hosted","linux"]'`. Empty means the `config.yaml` value, else always hosted |
+| `trusted-actors` | `'[]'` | JSON array of logins, for example `'["trusted-user"]'`. `[]` means the `config.yaml` value |
 | `tooling-ref` | `main` | Commit SHA of this repository to take `scripts/select_runner.py` from |
 
 Output `runs-on`: a JSON string or list, `"ubuntu-latest"` by default. Use it as
