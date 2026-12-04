@@ -12,7 +12,7 @@ taken from the `runners:` block of CONFIG_FILE:
 
     runners:
       self-hosted: [self-hosted, linux]     # or a single label
-      trusted-actors: [jaewilson07, alix-at-dc]   # or a "- login" block list
+      trusted-actors: [octocat, hubot]   # or a "- login" block list
 
 Other top-level keys in the file are ignored. A file that does not fit this shape gives no values, so the
 answer is hosted. The parser is deliberately small: it accepts only this shape, and needs no YAML library.

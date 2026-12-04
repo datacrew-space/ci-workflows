@@ -26,7 +26,7 @@ Instead of passing inputs in the workflow file, put the same two values in your 
 ```yaml
 runners:
   self-hosted: [self-hosted, linux]          # a label, or a list of labels
-  trusted-actors: [jaewilson07, alix-at-dc]  # or a block list, one "- login" per line
+  trusted-actors: [octocat, hubot]  # or a block list, one "- login" per line
 ```
 
 - An input you do set (`trusted-runs-on`, or `trusted-actors` other than `[]`) wins over the file.
