@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Bump every datacrew-space/ci-workflows commit pin in a repository together: reusable-workflow `uses: ...@<sha>`, the matching `tooling-ref:` input and the pre-commit `rev:`. Extend it with \"github>datacrew-space/ci-workflows//configs/renovate-ci-workflows\". See docs/renovate.md.",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ci-workflows commit pins: reusable workflow uses, tooling-ref and pre-commit rev",
+      "managerFilePatterns": [
+        "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
+        "/(^|/)\\.pre-commit-config\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses:\\s*datacrew-space/ci-workflows/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@(?<currentDigest>[0-9a-f]{40})\\b",
+        "tooling-ref:\\s*[\"']?(?<currentDigest>[0-9a-f]{40})\\b",
+        "repo:\\s*https://github\\.com/datacrew-space/ci-workflows(?:\\.git)?\\s*\\n(?:\\s*#[^\\n]*\\n)*\\s*rev:\\s*[\"']?(?<currentDigest>[0-9a-f]{40})\\b"
+      ],
+      "datasourceTemplate": "git-refs",
+      "depNameTemplate": "datacrew-space/ci-workflows",
+      "packageNameTemplate": "https://github.com/datacrew-space/ci-workflows",
+      "currentValueTemplate": "main"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The built-in managers also see the same pins and cannot bump them as one set. The custom manager above owns them.",
+      "matchManagers": ["github-actions", "pre-commit"],
+      "matchPackageNames": ["datacrew-space/ci-workflows", "https://github.com/datacrew-space/ci-workflows"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request for all ci-workflows pins, so `uses`, `tooling-ref` and the hook `rev` always move to the same commit.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["datacrew-space/ci-workflows", "https://github.com/datacrew-space/ci-workflows"],
+      "groupName": "ci-workflows pins",
+      "groupSlug": "ci-workflows-pins",
+      "automerge": false,
+      "labels": ["dependencies", "ci-workflows"]
+    }
+  ]
+}

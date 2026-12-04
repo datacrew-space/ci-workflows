@@ -28,11 +28,12 @@ it guards. The scripts read it from, in order:
 2. the file named by `PRIVATE_TERMS_FILE`,
 3. `~/.config/private-terms.txt`.
 
-Line format: one POSIX extended regular expression per line, matched case-insensitively. Blank lines
+Line format: one POSIX extended regular expression per line (the dialect of `awk`, not PCRE), matched
+case-insensitively. Blank lines
 and lines starting with `#` are ignored. Backslash escapes are kept as written. Case-insensitivity
 is guaranteed for ASCII letters only; non-ASCII letters are folded only where the system `awk`
 does it (gawk in a UTF-8 locale does, mawk does not), so list both spellings of a non-ASCII term. Use `(^|[^a-z0-9])name([^a-z0-9]|$)` to match a whole word
-(`\b` is not POSIX). An invalid pattern fails the check instead of silently matching nothing.
+(`\b`, `\d` and `\w` are not POSIX). An invalid pattern fails the check instead of silently matching nothing.
 
 With no denylist, a developer machine skips the check with a warning. CI passes `--require`, so a
 missing denylist fails closed.
@@ -64,7 +65,9 @@ repos:
       - id: commit-identity
 ```
 
-CI, a workflow that calls the reusable one (see `examples/guards-caller.yml`):
+CI, a workflow that calls the reusable one. Copy the whole of `examples/guards-caller.yml`, which
+also carries the `concurrency` block that cancels superseded pull-request runs; the fragment below
+shows only the job:
 
 ```yaml
 jobs:
@@ -99,3 +102,18 @@ scans the full history.
 `ci.yml` and `guards-history.yml` pass `allowed-email-regex` so the owner's own address is accepted
 alongside the noreply forms: a squash merge made from the web UI is attributed to the merging account's
 primary address, not to the noreply identity the commits were made with.
+
+## Before a repository goes public
+
+The guards check new commits. A repository that is still private needs the whole history checked before
+it is opened: use the [`go-public` skill](../skills/go-public/SKILL.md) and its reusable workflow
+`.github/workflows/go-public.yml`.
+
+## scaffold-lock
+
+Checks a child repository's `.scaffold.lock` (ADR 0001): the text above the marker line of each
+`build-layered` file must equal the parent's file at the pinned commit. Only files listed in the lock
+are checked, and a repository without a lock passes. Add it with `repo:` pointing at this repository,
+and run the same check in CI with `--verify-parent <checkout of the parent at the pinned commit>`,
+which recomputes the hashes instead of trusting the lock. `--verify-parent` exits 2 if the directory
+is not a git checkout.

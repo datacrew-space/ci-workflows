@@ -8,7 +8,10 @@ Reusable agent definitions you can copy into another repository.
 
 ## Use it in another repo
 
-Copy the file into that repository's agent folder and commit it:
+Copy the file into that repository's agent folder and commit it. Treat the copy as inherited text:
+edit it only through the scaffold lock described in
+[ADR 0001](../docs/adr/0001-scaffold-inheritance.md), or send the change back here, so the copies
+do not drift from this one.
 
 ```bash
 mkdir -p .agents/agents

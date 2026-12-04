@@ -1,7 +1,8 @@
-name: Claude Code Review
+name: DataCrew CI review
 
 # Copy to .github/workflows/claude-code-review.yml in a repository that should use the review loop.
-# Replace the two <PLACEHOLDERS>: the Infisical coordinates are yours, not this repository's.
+# Replace <COMMIT_SHA>. The Infisical coordinates are yours, not this repository's: set them once as the
+# repository variables INFISICAL_DOMAIN and INFISICAL_PROJECT_SLUG (the mention caller reads the same two).
 # Pin BOTH the `uses:` ref and `tooling-ref` to the same commit SHA of datacrew-space/ci-workflows,
 # and bump them together in a reviewed PR (Renovate or Dependabot can do it).
 
@@ -29,16 +30,18 @@ permissions:
 
 jobs:
   review:
-    # Opt-in: set the repository variable CLAUDE_REVIEW_ENABLED=true once the secrets exist.
-    if: ${{ vars.CLAUDE_REVIEW_ENABLED == 'true' && (github.event.action != 'edited' || github.event.changes.base != null) }}
+    # On by default once this file is merged: set the secrets and variables first. Set the repository
+    # variable CI_CODE_REVIEWER_ENABLED=false to turn the reviewer off.
+    if: ${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && (github.event.action != 'edited' || github.event.changes.base != null) }}
     uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@<COMMIT_SHA>
     with:
       tooling-ref: <COMMIT_SHA>
-      infisical-domain: <https://your-infisical-host>
-      infisical-project-slug: <your-project-slug>
+      infisical-domain: ${{ vars.INFISICAL_DOMAIN }}
+      infisical-project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
       # responder-bot-login: my-responder   # only if your responder App is not ci-review-responder
       # responder-bot-id: "123456"          # that App's bot user id; also change the cancel-in-progress
       #                                     # line above from ci-review-responder[bot] to it
+      # allowed-bots: my-dispatcher-app,my-ready-app   # every other bot that opens, pushes or marks PRs ready; never *
       # base-branch: main                     # a LITERAL name; PRs on other bases (stacks) are skipped.
       #                                       # Never pass ${{ github.event.pull_request.base.ref }}.
       # protected-paths-extra: |              # globs, one per line, always protected

@@ -1,4 +1,4 @@
-name: Claude Code Review (reusable)
+name: DataCrew CI review (reusable)
 
 # A reusable workflow: call it from a thin per-repo workflow (see README.md). It runs the repo's
 # code-reviewer agent on a pull request and, after a round-1 `changes-requested`, its
@@ -13,9 +13,23 @@ name: Claude Code Review (reusable)
 #
 # A PR ends GREEN (ready to merge) or RED. PENDING only means an agent is working. Red with
 # `needs-human` means the code needs a person's decision (two rounds did not converge, or the
-# responder pushed nothing). Red without the label is a tooling failure: re-run the workflow.
+# responder pushed nothing). Red without the label is a tooling failure (status `error`): re-run
+# the workflow, or let the next event on the head retry it.
 # Rounds: a push by ci-review-responder makes the next review round 2 (the last). Any other push
 # starts again at round 1, because a person is steering.
+#
+# When it runs: not for drafts, fork PRs or a PR based on another branch. And not twice for one
+# head: the `gate` job (no model) reads the head SHA's statuses, and when the newest `review-verdict`
+# is `success` or `failure` and was set by the orchestrator App, the paid review is skipped and the
+# existing verdict stays untouched. This is what makes ready_for_review, reopened or a retarget on an
+# unchanged head free. A pending, error, missing or foreign status never skips, and neither does a
+# re-run of the workflow (run_attempt > 1). A tooling failure is reported as `error` (see
+# scripts/review-report.sh), so the next event on the same head retries it; `failure` is only a
+# decision about the code. The decision is scripts/review-skip.sh.
+# A new head that only merges the base into an approved head is not new code either: when every commit
+# since an orchestrator-approved ancestor is a clean base merge (2 parents, second parent on the base,
+# tree equal to the automatic merge), the gate skips the review and `report` sets `success` on the new
+# head ("Carried from <sha7>"). The decision is scripts/review-carry.sh.
 #
 # Everything environment-specific is an input or a secret of the CALLER: the secret store
 # coordinates, the runner labels, the agent prompt paths. Nothing here names a host or an account.
@@ -106,6 +120,12 @@ on:
           (gh api users/<login>%5Bbot%5D --jq .id). Must belong to responder-bot-login.
         type: string
         default: "355840606"
+      orchestrator-bot-login:
+        description: >-
+          Login of the review-orchestrator GitHub App without the [bot] suffix. A finished
+          `review-verdict` status on the PR head set by this App makes the review skip itself.
+        type: string
+        default: ci-review-orchestrator
       reviewer-agent:
         description: >-
           Path of the reviewer prompt in the calling repository. Read from the BASE branch, not the PR.
@@ -118,8 +138,8 @@ on:
         default: .agents/agents/review-responder.md
       allowed-bots:
         description: >-
-          Comma-separated logins (no `[bot]`) of EVERY other bot that opens or pushes PRs in the calling
-          repository, e.g. the issue dispatcher's app. The review responder is always allowed. A bot not
+          Comma-separated logins (no `[bot]`) of EVERY other bot that opens, pushes or marks ready PRs in the
+          calling repository, e.g. the issue dispatcher's app and the app behind ready-when-green. The review responder is always allowed. A bot not
           listed makes the review action refuse to start. Never `*`.
         type: string
         default: ""
@@ -130,11 +150,127 @@ on:
         required: true
 
 jobs:
-  claude-review:
-    # Opt-in belongs to the caller (gate the calling job). Not drafts, and never fork PRs: this runs
-    # with a token.
+  # No model, no secrets: only decides whether this head still needs the paid review. Fail open:
+  # any trouble here lets the review run. A skipped gate (draft, fork, other base) skips the review too.
+  gate:
     if: >-
       ${{ !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == inputs.base-branch }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    outputs:
+      # True when the head already has a finished verdict, or when the verdict of an earlier commit is
+      # carried over clean merges of the base. A carried verdict is set by `report`, not here.
+      skip: ${{ steps.decide.outputs.skip == 'true' || steps.carry.outputs.carried != '' }}
+      carried: ${{ steps.carry.outputs.carried }}
+    permissions:
+      contents: read # fetch the history for the carry check
+      statuses: read
+    steps:
+      # Same fetch as the review job, but a failure here must not stop the review: fail open.
+      - name: Locate the tooling
+        continue-on-error: true
+        env:
+          TOOLING_REF: ${{ inputs.tooling-ref }}
+        run: |
+          set -eu
+          tooling="$RUNNER_TEMP/ci-tooling"
+          git init -q "$tooling"
+          git -C "$tooling" fetch -q --depth 1 https://github.com/datacrew-space/ci-workflows.git "$TOOLING_REF"
+          git -C "$tooling" checkout -q FETCH_HEAD
+          echo "TOOLING=$tooling" >> "$GITHUB_ENV"
+
+      - name: Skip the review when this head already has a finished verdict
+        id: decide
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          ORCHESTRATOR: ${{ inputs.orchestrator-bot-login }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -u
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          if [ ! -f "${TOOLING:-}/scripts/review-skip.sh" ]; then
+            echo "::warning::gate: tooling not available; reviewing"
+            exit 0
+          fi
+          if ! [[ "$ORCHESTRATOR" =~ ^[A-Za-z0-9-]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::warning::gate: unexpected orchestrator-bot-login or head sha; reviewing"
+            exit 0
+          fi
+          gh api --paginate "repos/$REPO/commits/$SHA/statuses?per_page=100" --jq '.[]' | jq -s . > "$RUNNER_TEMP/statuses.json"
+          out=$(bash "$TOOLING/scripts/review-skip.sh" "$RUNNER_TEMP/statuses.json" "$ORCHESTRATOR" "$ATTEMPT")
+          decision="${out%%|*}"
+          reason="${out#*|}"
+          echo "gate: $decision ($reason)"
+          if [ "$decision" = "skip" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=review skipped::$SHA: $reason"
+            echo "review skipped for $SHA: $reason; the existing review-verdict is unchanged" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # A coordinator merging the base into an approved PR makes a new head. When only clean merges of
+      # the base came since a head the orchestrator approved, the merge is not new code (see
+      # scripts/review-carry.sh), so the review is skipped and `report` carries the verdict. History is
+      # fetched as commits and trees only (no blobs); merge-tree reads the few blobs it needs on demand.
+      # The token is read-only and no agent runs in this job. Any trouble here reviews.
+      - name: Carry the verdict over clean merges of the base
+        id: carry
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          ORCHESTRATOR: ${{ inputs.orchestrator-bot-login }}
+          ATTEMPT: ${{ github.run_attempt }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -u
+          echo "carried=" >> "$GITHUB_OUTPUT"
+          if [ ! -f "${TOOLING:-}/scripts/review-carry.sh" ]; then
+            echo "::warning::gate: tooling not available; reviewing"
+            exit 0
+          fi
+          if ! [[ "$ORCHESTRATOR" =~ ^[A-Za-z0-9-]+$ && "$SHA" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::warning::gate: unexpected orchestrator-bot-login, head sha or base ref; reviewing"
+            exit 0
+          fi
+          # Authenticate git through the environment, so the token is in no command line or config file.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="Authorization: basic $auth"
+          repo_dir="$RUNNER_TEMP/carry-history"
+          git init -q "$repo_dir"
+          git -C "$repo_dir" remote add origin "$SERVER_URL/$REPO.git"
+          if ! git -C "$repo_dir" fetch -q --no-tags --filter=blob:none origin \
+            "$SHA" "+refs/heads/$BASE:refs/remotes/origin/$BASE"; then
+            echo "::warning::gate: could not fetch the history; reviewing"
+            exit 0
+          fi
+          out=$(bash "$TOOLING/scripts/review-carry.sh" "$repo_dir" "$SHA" "origin/$BASE" "$ORCHESTRATOR" "$ATTEMPT")
+          decision="${out%%|*}"
+          rest="${out#*|}"
+          carried="${rest%%|*}"
+          reason="${rest#*|}"
+          echo "gate: carry check $decision ($reason)"
+          if [ "$decision" = "carry" ] && [[ "$carried" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "carried=$carried" >> "$GITHUB_OUTPUT"
+            echo "::notice title=review skipped::$SHA: carried from ${carried:0:7}, $reason"
+            echo "review skipped for $SHA: carried from ${carried:0:7}, $reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  claude-review:
+    name: datacrew-ci-review
+    needs: gate
+    # The caller decides whether it runs (gate the calling job). Not drafts, and never fork PRs: this runs
+    # with a token. Not when the gate found a finished verdict for this head.
+    if: >-
+      ${{ needs.gate.outputs.skip != 'true'
+      && !github.event.pull_request.draft
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.base.ref == inputs.base-branch }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
@@ -148,6 +284,36 @@ jobs:
       statuses: write
 
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -268,7 +434,7 @@ jobs:
       # statuses, so a prompt-injected agent cannot forge the verdict.
       - name: Mint the ci-code-reviewer agent token
         id: agent-token
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ env.CI_CODE_REVIEWER_APP_ID }}
           private-key: ${{ env.CI_CODE_REVIEWER_PRIVATE_KEY }}
@@ -296,7 +462,7 @@ jobs:
       - name: Run code-reviewer agent
         id: claude-review
         continue-on-error: true
-        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.286
+        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
@@ -396,7 +562,7 @@ jobs:
         id: upload
         if: ${{ always() }}
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: code-review-pr-${{ github.event.pull_request.number }}
           path: ${{ runner.temp }}/review/
@@ -434,7 +600,7 @@ jobs:
       - name: Mint the ci-code-reviewer writer token
         id: writer-token
         if: ${{ always() && steps.claude-review.outcome == 'success' }}
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ env.CI_CODE_REVIEWER_APP_ID }}
           private-key: ${{ env.CI_CODE_REVIEWER_PRIVATE_KEY }}
@@ -468,6 +634,7 @@ jobs:
           if [ -n "$REPORT_URL" ]; then
             printf '\n\n---\nReview files (kept 14 days): %s\n' "$REPORT_URL" >> "$review"
           fi
+          echo "finding tags: $(bash "$TOOLING/scripts/count-finding-tags.sh" "$review")" >> "$GITHUB_STEP_SUMMARY"
           gh pr review "$PR_NUMBER" --repo "$REPO" --comment --body-file "$review" > /dev/null
 
   # Round 1 only: the workflow counts rounds (verdict-to-status.sh), so `changes-requested` here
@@ -492,6 +659,36 @@ jobs:
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       - name: Fetch the Claude Code OAuth token
         uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
         with:
@@ -531,7 +728,7 @@ jobs:
       # The agent's token: it can read, comment and file issues, but cannot push (contents: read).
       - name: Mint the ci-review-responder agent token
         id: agent-token
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ env.CI_REVIEW_RESPONDER_APP_ID }}
           private-key: ${{ env.CI_REVIEW_RESPONDER_PRIVATE_KEY }}
@@ -606,12 +803,15 @@ jobs:
       - name: Run review-responder agent
         id: respond-agent
         continue-on-error: true
-        uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.286
+        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
           bot_name: ${{ format('{0}[bot]', inputs.responder-bot-login) }}
           bot_id: ${{ inputs.responder-bot-id }}
+          # Same list as the reviewer step: a bot-opened PR (e.g. the issue dispatcher's) triggers
+          # this job as that bot, and the action refuses unlisted bot actors. Pinned by a test.
+          allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
           # Edit and commit locally, read the PR. It runs NOTHING of the repository's: no pytest,
           # pre-commit or uvx (each executes code the PR author wrote, as root, on a runner whose
           # container layer outlives the job). CI runs the checks on the pushed commits. It cannot
@@ -632,8 +832,13 @@ jobs:
             workflow step pushes your commits); do NOT wait for CI; do NOT add labels or edit the PR.
             Work every finding from the latest review on ${{ github.repository }}/pull/${{ github.event.pull_request.number }}.
             The base branch is origin/${{ inputs.base-branch }}.
-            Fix real small findings in separate commits with git add / git commit; open a follow-up issue for large
-            ones; decline with a reason. You may change only source, test and documentation files (never a script, Dockerfile, compose
+            Fix real small findings in separate commits; open a follow-up issue for large
+            ones; decline with a reason.
+            Commit with these two commands and no other form, because other forms are refused:
+            `git add -- <paths>` (the `--` is required), then `git commit -m '<subject>' -m '<body>'`. Put each
+            message in single quotes with no single quote inside it: a backtick or `$` inside double quotes is
+            refused. Do not put `cd` in front, and do not build the message with a heredoc or `$(...)`.
+            You may change only source, test and documentation files (never a script, Dockerfile, compose
             file, config, unit, AGENTS.md, dependency manifest or workflow; the rule is the protected-paths
             guard): the whole push is refused if any
             commit touches anything else. A
@@ -670,7 +875,7 @@ jobs:
 
       - name: Upload the bundle for the push job
         if: ${{ always() && steps.bundle.outputs.has_bundle == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: review-fix-bundle-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fix-bundle/fix.bundle
@@ -741,6 +946,36 @@ jobs:
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       # The reviewed commit (not the branch tip), no stored credentials; contains no agent output.
       # The helper scripts come from THIS repository at a pinned ref, never from the PR under review.
       # actions/checkout only accepts a path inside the workspace, and the workspace is where the agent
@@ -765,7 +1000,7 @@ jobs:
           persist-credentials: false
 
       - name: Download the agent's bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: review-fix-bundle-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/in
@@ -814,7 +1049,7 @@ jobs:
       - name: Mint the ci-review-responder push token
         id: push-token
         if: ${{ steps.verify.outputs.ready == 'true' }}
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ env.CI_REVIEW_RESPONDER_APP_ID }}
           private-key: ${{ env.CI_REVIEW_RESPONDER_PRIVATE_KEY }}
@@ -856,13 +1091,44 @@ jobs:
   # It decides nothing itself: scripts/review-report.sh does (tests/test_review_report.py).
   # No agent runs in this job, so the orchestrator key never shares an env with one.
   report:
-    needs: [claude-review, respond, push]
-    if: ${{ !cancelled() && needs.claude-review.result != 'skipped' }}
+    needs: [gate, claude-review, respond, push]
+    # Runs for a review, and also for a carried verdict (the review is skipped then).
+    if: ${{ !cancelled() && (needs.claude-review.result != 'skipped' || needs.gate.outputs.carried != '') }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
+      # An empty coordinate or machine-identity secret (an unset variable expands to an empty string)
+      # would otherwise fail late, inside the secrets action, without naming what is missing. Values come
+      # through env and are never printed. Not conditional: the jobs it sits in already skip forks and drafts.
+      - name: Check the secret store settings
+        env:
+          DOMAIN: ${{ inputs.infisical-domain }}
+          SLUG: ${{ inputs.infisical-project-slug }}
+          CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          missing=0
+          hint="Set it as described in skills/set-up-ci-flows of datacrew-space/ci-workflows."
+          if [ -z "$DOMAIN" ]; then
+            echo "::error::infisical-domain is empty. Set the repository or organization variable INFISICAL_DOMAIN and pass it as the caller's infisical-domain input. $hint"
+            missing=1
+          fi
+          if [ -z "$SLUG" ]; then
+            echo "::error::infisical-project-slug is empty. Set the repository or organization variable INFISICAL_PROJECT_SLUG and pass it as the caller's infisical-project-slug input. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::error::INFISICAL_CLIENT_ID is empty. Set the repository or organization secret INFISICAL_CLIENT_ID and pass it to this workflow. $hint"
+            missing=1
+          fi
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::INFISICAL_CLIENT_SECRET is empty. Set the repository or organization secret INFISICAL_CLIENT_SECRET and pass it to this workflow. $hint"
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
       # The helper scripts come from THIS repository at a pinned ref, never from the PR under review.
       # actions/checkout only accepts a path inside the workspace, and the workspace is where the agent
       # may write, so the tooling is fetched by hand into the runner temp dir. The repository is public:
@@ -904,7 +1170,7 @@ jobs:
 
       - name: Mint the ci-review-orchestrator token (status, comment, label)
         id: orchestrator-token
-        uses: actions/create-github-app-token@v2.2.2
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ env.CI_REVIEW_ORCHESTRATOR_APP_ID }}
           private-key: ${{ env.CI_REVIEW_ORCHESTRATOR_PRIVATE_KEY }}
@@ -914,6 +1180,7 @@ jobs:
           permission-issues: write
 
       - name: Report the round on the PR
+        if: ${{ needs.claude-review.result != 'skipped' }}
         env:
           GH_TOKEN: ${{ steps.orchestrator-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -956,4 +1223,31 @@ jobs:
 
           **Needs a human**, @${OWNER}: merge as is, send back with direction, or close."
           fi
+          gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+
+      # The review was skipped because only clean merges of the base came since a head the orchestrator
+      # approved (decided in `gate`). Set success on the new head, name the commit it came from, and say
+      # so in the same "Review loop" comment form as a review. The success is only ever carried, never
+      # made up: the gate checked the history, this step only re-checks the shape of its output.
+      - name: Carry the verdict to the new head
+        if: ${{ needs.claude-review.result == 'skipped' && needs.gate.outputs.carried != '' }}
+        env:
+          GH_TOKEN: ${{ steps.orchestrator-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          CARRIED: ${{ needs.gate.outputs.carried }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          if ! [[ "$CARRIED" =~ ^[0-9a-f]{40}$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected sha for the carried verdict"
+            exit 1
+          fi
+          message="Carried from ${CARRIED:0:7}: only clean merges of $BASE since"
+          echo "report: success, $message" >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=review-verdict \
+            -f description="${message:0:140}" -f target_url="$RUN_URL" > /dev/null
+          body="**Review loop**: \`${SHA:0:7}\` $message ([run]($RUN_URL))"
           gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null

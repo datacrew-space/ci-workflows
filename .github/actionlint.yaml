@@ -1,0 +1,10 @@
+# actionlint reads this file by itself (`./actionlint` in the ci.yml `actionlint` job).
+paths:
+  # GO_PUBLIC_TOKEN is an ENVIRONMENT secret of the `go-public` environment that the `flip` job selects
+  # with `environment: go-public`. GitHub releases it to that job only after a required reviewer approves,
+  # so the caller must not pass it and `on.workflow_call.secrets` must not declare it. actionlint cannot
+  # see environment secrets, so it reports the reference as undefined; this ignores exactly that message,
+  # for this file only.
+  .github/workflows/go-public.yml:
+    ignore:
+      - 'property "go_public_token" is not defined in object type'

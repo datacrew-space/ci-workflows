@@ -1,7 +1,7 @@
 # Glossary
 
-The words this organization uses. Definitions only; plans live in `docs/org/`, and decisions will
-live in `docs/adr/` (not created yet). When a term here conflicts with how you were about to use a
+The words this organization uses. Definitions only; plans live in `docs/org/`, and decisions
+live in `docs/adr/`. When a term here conflicts with how you were about to use a
 word, use the term here.
 
 Until the org home is chosen, this file holds both the org's vocabulary and this repository's own
@@ -26,6 +26,14 @@ The three roles in the loop, each acting through its own GitHub App: the reviewe
 review, the responder posts its response and pushes fixes, and the orchestrator (plain workflow
 code, no model) reports the verdict and applies `needs-human`.
 
+**Carried verdict**
+A `success` verdict the orchestrator set on an earlier head of a pull request, set again on a new
+head because only clean base merges came since. See the README.
+
+**Clean base merge**
+A merge commit whose second parent is on the base branch and whose tree is exactly what an automatic
+merge of its parents gives: no conflict resolution, no edit.
+
 **`needs-human`**
 The label on a red pull request whose code needs a person's decision. Red without it is a tooling
 failure: re-run the workflow.
@@ -33,6 +41,35 @@ failure: re-run the workflow.
 **GitHub App**
 A GitHub integration identity, such as the reviewer's. Always say "GitHub App" in full; plain
 **App** means something else (see below).
+
+## Scaffold inheritance
+
+**Parent**, **child**
+A parent is a repository whose files other repositories start from. A child records one parent, its
+immediate one, and a pinned commit of it.
+_Avoid_: "upstream" and "downstream" for this relationship; "fork".
+
+**Scaffold lock**
+The `.scaffold.lock` file in a child. It names the parent, the pinned commit, and each inherited
+file with its kind and the hash of the parent's text. See ADR 0001.
+
+**Referenced**, **layered**, **seeded**
+The three kinds of inherited file. A referenced file is used by a pinned reference and never
+copied. A layered file has the parent's text as its base and the child's addendum after it. A
+seeded file is copied once and then owned by the child.
+
+**Runtime-layered**, **build-time-layered**
+Two ways to layer. Runtime-layered: a workflow loads the parent text and appends the addendum.
+Build-time-layered: a sync step writes one file of parent text, a marker line, then the addendum.
+
+**Addendum**
+The child's own text in a layered file, after the parent's text. It is the only part of a layered
+file a child edits freely.
+
+**Promote**
+Sending a child's change to parent-owned text up to the parent as a pull request, so every child of
+that parent can take it.
+_Avoid_: "push upstream" for the pull request itself.
 
 ## Organization
 

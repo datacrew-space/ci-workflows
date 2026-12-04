@@ -5,7 +5,9 @@ the responder's pushes must not be refused as a bot actor, agents must never hol
 over the verdict or the branch, and every non-green end state must reach a human.
 """
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -39,6 +41,22 @@ def test_review_step_accepts_the_responder_as_a_bot_actor(jobs):
     assert "'*'" not in allowed
     # and the input's default is the responder App every existing caller already uses
     assert ON_INPUTS["responder-bot-login"]["default"] == "ci-review-responder"
+
+
+def test_every_claude_code_action_step_allows_the_same_bots(jobs):
+    """The responder runs on the same PR, so the same bot actor triggers it (issue #100).
+
+    A bot-opened PR whose round-1 review asks for changes must reach the responder; a list that
+    differs between the two steps lets the review run and then refuses the fix round.
+    """
+    lists = {
+        (job_id, s.get("id")): s.get("with", {}).get("allowed_bots")
+        for job_id, job in jobs.items()
+        for s in job.get("steps", [])
+        if "anthropics/claude-code-action@" in s.get("uses", "")
+    }
+    assert {("claude-review", "claude-review"), ("respond", "respond-agent")} <= lists.keys()
+    assert len(set(lists.values())) == 1, f"allowed_bots differs between claude-code-action steps: {lists}"
 
 
 def test_allowed_bots_is_an_input_that_defaults_to_no_extra_bots():
@@ -110,9 +128,9 @@ def test_respond_only_runs_for_a_round_one_changes_requested(jobs):
 def test_report_runs_after_every_review_that_ran(jobs):
     """Every run ends with one orchestrator report: approved, pending, tooling failure or needs-human."""
     assert " ".join(str(jobs["report"]["if"]).split()) == (
-        "${{ !cancelled() && needs.claude-review.result != 'skipped' }}"
+        "${{ !cancelled() && (needs.claude-review.result != 'skipped' || needs.gate.outputs.carried != '') }}"
     )
-    assert jobs["report"]["needs"] == ["claude-review", "respond", "push"]
+    assert jobs["report"]["needs"] == ["gate", "claude-review", "respond", "push"]
     assert "escalate" not in jobs
 
 
@@ -281,7 +299,8 @@ def test_review_is_opt_in_and_skips_drafts_and_forks(jobs):
     cond = jobs["claude-review"]["if"]
     # Opt-in is the caller's gate (the example caller), not this workflow's.
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
-    assert "vars.CLAUDE_REVIEW_ENABLED == 'true'" in caller["jobs"]["review"]["if"]
+    assert "vars.CI_CODE_REVIEWER_ENABLED != 'false'" in caller["jobs"]["review"]["if"]
+    assert "== 'true'" not in caller["jobs"]["review"]["if"]
     assert "!github.event.pull_request.draft" in cond
     assert "github.event.pull_request.head.repo.full_name == github.repository" in cond
 
@@ -523,3 +542,160 @@ def test_tooling_is_never_checked_out_with_actions_checkout_outside_the_workspac
             run = runs[0]["run"]
             assert run.count("ci-tooling") == 1 and 'echo "TOOLING=$tooling" >> "$GITHUB_ENV"' in run
             assert "fetch -q --depth 1" in run and "persist" not in run
+
+
+def test_the_gate_reads_statuses_only_and_the_review_waits_for_it(jobs):
+    assert jobs["gate"]["permissions"] == {"contents": "read", "statuses": "read"}
+    assert jobs["claude-review"]["needs"] == "gate"
+    condition = " ".join(str(jobs["claude-review"]["if"]).split())
+    # The skip clause is added to the draft, fork and base-branch clauses, never in place of them.
+    for clause in (
+        "needs.gate.outputs.skip != 'true'",
+        "!github.event.pull_request.draft",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "github.event.pull_request.base.ref == inputs.base-branch",
+    ):
+        assert clause in condition, clause
+    assert condition.count("&&") == 3 and "||" not in condition
+    assert not any("claude-code-action" in str(s.get("uses", "")) for s in jobs["gate"]["steps"])
+
+
+def test_a_gate_failure_cannot_skip_the_review(jobs):
+    """The decide step fails open: skip is written false first and true only on a decided skip."""
+    decide = step(jobs["gate"], "decide")
+    assert decide["continue-on-error"] is True
+    run = decide["run"]
+    assert run.index("skip=false") < run.index("skip=true")
+    assert "review-skip.sh" in run and "github.run_attempt" in str(decide["env"])
+
+
+def test_a_skipped_review_leaves_the_later_jobs_and_the_verdict_alone(jobs):
+    """Skipped claude-review means no outcome output: respond and push do not run, report skips."""
+    assert "outputs.outcome == 'changes-requested'" in str(jobs["respond"]["if"])
+    assert "has_bundle == 'true'" in str(jobs["push"]["if"])
+    assert "needs.claude-review.result != 'skipped'" in str(jobs["report"]["if"])
+    writers = [n for n, j in jobs.items() for s in j["steps"] if "context=review-verdict" in str(s.get("run", ""))]
+    assert "gate" not in writers
+
+
+def test_the_orchestrator_login_input_defaults_to_the_orchestrator_app():
+    assert ON_INPUTS["orchestrator-bot-login"]["default"] == "ci-review-orchestrator"
+
+
+def test_the_gate_carries_a_verdict_but_only_report_sets_it(jobs):
+    """The gate decides (read-only token, no model); the orchestrator in `report` is the only writer."""
+    gate = jobs["gate"]
+    carry = step(gate, "carry")
+    assert carry["continue-on-error"] is True
+    assert "review-carry.sh" in carry["run"] and "github.run_attempt" in str(carry["env"])
+    assert carry["run"].index('echo "carried="') < carry["run"].index("carried=$carried")
+    assert "statuses/" not in carry["run"] and "state=success" not in carry["run"]
+    assert "carry.outputs.carried" in str(gate["outputs"]["skip"]) and "decide.outputs.skip" in str(gate["outputs"]["skip"])
+    report_carry = next(s for s in jobs["report"]["steps"] if s.get("name") == "Carry the verdict to the new head")
+    assert "needs.gate.outputs.carried != ''" in report_carry["if"] and "steps.orchestrator-token" in str(report_carry["env"])
+    assert "state=success" in report_carry["run"] and "Carried from" in report_carry["run"]
+    # A carried verdict never overrides a review that ran.
+    assert "needs.claude-review.result == 'skipped'" in report_carry["if"]
+    # The round report is for a review that ran.
+    round_step = next(s for s in jobs["report"]["steps"] if s.get("name") == "Report the round on the PR")
+    assert "needs.claude-review.result != 'skipped'" in round_step["if"]
+
+
+# ---- the reviewer is on by default; only CI_CODE_REVIEWER_ENABLED=false turns it off -------------------
+
+REVIEW_GATE = (
+    "${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && "
+    "(github.event.action != 'edited' || github.event.changes.base != null) }}"
+)
+
+
+@pytest.mark.parametrize("path", ["examples/caller.yml", ".github/workflows/review.yml"])
+def test_the_caller_gate_is_on_unless_the_variable_is_false(path):
+    """Unset, 'true' or any other value runs the review; only 'false' skips it. `edited` is unchanged."""
+    root = Path(__file__).resolve().parents[1]
+    gate = yaml.safe_load((root / path).read_text(encoding="utf-8"))["jobs"]["review"]["if"]
+    assert gate == REVIEW_GATE
+
+
+# ---- an empty Infisical input fails early and by name (issue #77) ------------------------------------
+
+CHECK_STEP = "Check the secret store settings"
+CHECK_VARS = {
+    "DOMAIN": "infisical-domain",
+    "SLUG": "infisical-project-slug",
+    "CLIENT_ID": "INFISICAL_CLIENT_ID",
+    "CLIENT_SECRET": "INFISICAL_CLIENT_SECRET",
+}
+SENTINEL = "sentinel-value-must-not-print"
+
+
+def uses_infisical(job: dict) -> bool:
+    return any("Infisical/secrets-action@" in s.get("uses", "") for s in job["steps"])
+
+
+def test_every_job_that_fetches_from_infisical_checks_its_inputs_first(jobs):
+    fetching = {name for name, job in jobs.items() if uses_infisical(job)}
+    assert fetching == {"claude-review", "respond", "push", "report"}
+    for name in fetching:
+        steps = jobs[name]["steps"]
+        names = [s.get("name") for s in steps]
+        assert CHECK_STEP in names, name
+        first_fetch = next(i for i, s in enumerate(steps) if "Infisical/secrets-action@" in s.get("uses", ""))
+        assert names.index(CHECK_STEP) < first_fetch
+    names = [s.get("name") for s in jobs["claude-review"]["steps"]]
+    assert names.index(CHECK_STEP) < names.index("Mark review-verdict pending")
+
+
+def test_the_check_takes_values_through_env_and_never_expands_them_in_the_script(jobs):
+    for name in ("claude-review", "respond", "push", "report"):
+        s = next(x for x in jobs[name]["steps"] if x.get("name") == CHECK_STEP)
+        assert "${{" not in s["run"], "an expression inside run: is shell injection"
+        assert s["env"] == {
+            "DOMAIN": "${{ inputs.infisical-domain }}",
+            "SLUG": "${{ inputs.infisical-project-slug }}",
+            "CLIENT_ID": "${{ secrets.INFISICAL_CLIENT_ID }}",
+            "CLIENT_SECRET": "${{ secrets.INFISICAL_CLIENT_SECRET }}",
+        }
+        assert "if" not in s, "the check must not be conditional, or a fork or dependabot run changes state"
+
+
+def run_check(jobs, **empty) -> subprocess.CompletedProcess:
+    s = next(x for x in jobs["claude-review"]["steps"] if x.get("name") == CHECK_STEP)
+    env = {k: v for k, v in os.environ.items() if k not in CHECK_VARS}
+    env.update({k: ("" if k in empty else SENTINEL) for k in CHECK_VARS})
+    return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", s["run"]], env=env, capture_output=True, text=True, check=False)
+
+
+def test_the_check_passes_when_every_input_is_set(jobs):
+    proc = run_check(jobs)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "::error" not in proc.stdout
+
+
+@pytest.mark.parametrize("empty", list(CHECK_VARS))
+def test_the_check_fails_naming_only_the_empty_input_and_never_printing_values(jobs, empty):
+    proc = run_check(jobs, **{empty: True})
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1, out
+    assert "::error::" in out
+    assert CHECK_VARS[empty] in out
+    assert "set-up-ci-flows" in out
+    assert SENTINEL not in out
+    for other, label in CHECK_VARS.items():
+        if other != empty:
+            assert label not in out
+
+
+def test_the_check_names_every_empty_input_at_once(jobs):
+    proc = run_check(jobs, DOMAIN=True, CLIENT_SECRET=True)
+    out = proc.stdout
+    assert proc.returncode == 1
+    assert "infisical-domain" in out and "INFISICAL_CLIENT_SECRET" in out
+    assert "infisical-project-slug" not in out and "INFISICAL_CLIENT_ID" not in out
+
+
+def test_the_check_adds_no_new_run_on_forks_or_drafts(jobs):
+    """It is a step in jobs that already skip forks and drafts, so a fork PR stays skipped, not failed."""
+    cond = jobs["claude-review"]["if"]
+    assert "head.repo.full_name == github.repository" in cond and "!github.event.pull_request.draft" in cond
+    assert not uses_infisical(jobs["gate"])

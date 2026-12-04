@@ -4,14 +4,26 @@ Reusable GitHub Actions workflows: a Claude code-review loop (reviewer agent, op
 agent, status report). `README.md` explains usage; the header of
 `.github/workflows/claude-code-review.yml` explains the flow.
 
+## Upstream
+
+This repo is the root of the chain `homestead -> crew-blog -> app-baseline -> ci-workflows`: it has nothing upstream. Every other repo checks here before it writes its own CI workflow, review step or lint config, and reads `GLOSSARY.md` for the terms (Claude code-review loop, `ci-ok`) it must use as written. The chain is declared in each repo's `.agents/upstream.yaml`.
+
+If a downstream repo needs a CI primitive that every downstream will want, it belongs here, not copied into the downstream repo.
+
 ## Layout
 
 - `.github/workflows/` the reusable workflow and this repo's own CI.
 - `scripts/` guard, scanner and report scripts. Callers pin and run these at a commit SHA.
 - `tests/` pytest and shell tests for the scripts and the workflow structure.
-- `examples/` caller workflows and CI agent prompt templates. `agents/` on-demand reviewer agent.
-- `skills/` agent skills. `skills/configure-repo-ci/` sets up or audits a repository's CI, CD and
-  branch configuration with this repository's conventions.
+- `examples/` caller workflow and CI agent prompt templates. `agents/` on-demand reviewer agent.
+- `skills/` agent skills. `skills/set-up-ci-flows/` is the one path to enable the CI agents in a
+  repository (start there; it names each agent and its switch). `skills/connect-secrets-manager/`
+  connects the secrets manager it needs. `skills/configure-repo-ci/` sets up or audits a repository's
+  CI, CD and branch configuration with this repository's conventions. `skills/set-up-tickets/` adds the
+  triage labels, the `docs/agents` guides and the AGENTS.md block to a repository
+  (`scripts/ensure-triage-labels.sh`, `scripts/add-ticket-docs.sh`). `skills/go-public/` makes a private repository public behind a dry run, a typed confirmation and an
+  environment approval (`.github/workflows/go-public.yml`, `scripts/check_public_readiness.py`).
+- `scripts/check-ci-setup.sh OWNER/NAME` is a read-only check of a repository's review-loop setup.
 
 ## Commands
 
@@ -56,5 +68,5 @@ The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` at the repo root, and `docs/adr/` (not created yet). See
+Single-context: `GLOSSARY.md` at the repo root, and `docs/adr/`. See
 `docs/agents/domain.md`.

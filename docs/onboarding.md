@@ -4,10 +4,14 @@
 It opens each page, says what to click and copy, sets the repository secrets and the variable with
 `gh`, and copies the caller workflow and the two agent prompts into your repository.
 
-> **Status:** the loop is v0 and unproven end to end, and so is this wizard. It is tested by running it
+> **Status:** the review loop has run live in this repository (the `ci-code-reviewer` App reviews its
+> pull requests). This wizard has not been run against a live repository. It is tested by running it
 > against a stub `gh` with scripted answers (`tests/test_onboard_wizard_flow.py`) and by reading it
-> against the workflow (`tests/test_onboard_wizard.py`), but nobody has run it against a live
-> repository yet. Try it on a test repository first.
+> against the workflow (`tests/test_onboard_wizard.py`). Try it on a test repository first.
+>
+> For the whole path, including the other agents and the check that proves it works, start from the
+> [`set-up-ci-flows` skill](../skills/set-up-ci-flows/SKILL.md). This page is the reference for the
+> review-loop wizard that skill uses.
 
 ## Run it
 
@@ -30,9 +34,9 @@ a secret or variable twice is harmless.
 | 2 | Secret store coordinates | Give the Infisical URL, project slug, environment, the two folders and the responder App's login (Enter keeps the default) | Validates the answers; looks up the bot id when the login is not the default |
 | 3 | GitHub Apps | Say whether the three Apps are already installed on the repository. If not, create them with the permissions below, generate a private key and install each | Skips this stage when they are installed; otherwise opens the creation page and prints the permission list |
 | 4 | Credentials in the secret store | Make sure the seven secrets below exist in Infisical | Opens Infisical and lists the exact names and folders |
-| 5 | Machine identity | Create a Universal Auth identity with read access to those folders, copy its Client ID and Client Secret | Sets repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` over stdin; entry is hidden. Asks first if either secret already exists |
-| 6 | Caller and prompts | Give a checkout path and a commit SHA of this repository | Fills `examples/caller.yml`, copies it and both prompt templates into the checkout, never overwriting without a yes |
-| 7 | Enable | Confirm | Sets repo variable `CLAUDE_REVIEW_ENABLED=true`, last, and not at all if a secret was not set |
+| 5 | Machine identity | Create a Universal Auth identity with read access to those folders, copy its Client ID and Client Secret | Sets repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` over stdin; entry is hidden. Asks first if either secret already exists. Then sets repo variables `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG` from stage 2, asking first if one already holds another value |
+| 6 | Caller and prompts | Give a checkout path and a commit SHA of this repository | Fills `examples/caller.yml` (the caller reads the Infisical coordinates from the two variables, so they are not written into it), copies it and both prompt templates into the checkout, never overwriting without a yes |
+| 7 | Before you merge | Merge the caller only now: it switches the reviewer on. If `CI_CODE_REVIEWER_ENABLED` is `false`, say whether to delete it | Sets nothing. Warns not to merge yet if a secret or a coordinates variable was not set; offers to delete `CI_CODE_REVIEWER_ENABLED` when it is `false` |
 
 ### App permissions
 
@@ -40,11 +44,22 @@ An installation token can only be narrowed from the App's own grant, so each App
 strongest level any of its tokens asks for in `.github/workflows/claude-code-review.yml`. Leave every
 other permission at *No access*, turn the webhook off, and install on the target repository only.
 
+The `ci-review-orchestrator` row below goes beyond that file: it adds what `ready-when-green` asks for
+(Contents: read and write, Checks: read, Actions: read), for the usual case where the orchestrator is also
+the App behind `READY_APP_ID`. The onboarding script prints the review loop's list only, so add those
+three by hand. If you would rather not give the orchestrator Contents write, point `READY_APP_ID` at
+`ci-review-responder`, which already has every scope `ready-when-green` asks for.
+
+Whichever App is behind `READY_APP_ID`, unless it is the responder, add its slug to `allowed-bots` in the
+review caller. It is the actor when a PR is marked ready, and the review refuses a bot it was not told about.
+If it is the responder, the review that follows counts as round 2 (the round counter reads who sent the
+event), so a first `changes-requested` goes straight to a human. Prefer a separate App and list it.
+
 | App | Repository permissions |
 |-----|------------------------|
 | `ci-code-reviewer` | Contents: read. Pull requests: read and write. Issues: read. Checks: read. Actions: read. Commit statuses: read |
 | `ci-review-responder` | Contents: read and write. Pull requests: read and write. Issues: read and write. Checks: read. Actions: read. Commit statuses: read |
-| `ci-review-orchestrator` | Commit statuses: read and write. Pull requests: read and write. Issues: read and write. Checks: read. Contents: read. Actions: read (`ready-when-green` reads each PR's check rollup; without them the token mints but `gh pr list --json statusCheckRollup` fails) |
+| `ci-review-orchestrator` | Commit statuses: read and write. Pull requests: read and write. Issues: read and write. Checks: read. Actions: read (`ready-when-green` reads each PR's check rollup; without them the token mints but `gh pr list --json statusCheckRollup` fails). Contents: read and write (GitHub refuses to mark a draft ready for a token without it; grant it **before** pinning a commit that requests it, because a token request for a scope the installation lacks is refused outright) |
 
 Only the responder's name matters to the workflow: it matches that bot login (and uses the bot's
 numeric user id as the commit author). Both are caller inputs, `responder-bot-login` and
@@ -88,8 +103,10 @@ RESPONDER_ID=
 ```
 
 For each checkout it writes the caller workflow and the two agent prompts, the same files stage 6 writes.
-Then run the interactive wizard once per repository for its secrets and the enable variable, or set them
-yourself.
+The caller reads `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG` from repository variables, so batch mode
+prints the two `gh variable set` commands with your answers for you to run in each repository; it runs
+nothing itself. Then run the interactive wizard once per repository for its secrets and the enable
+variable, or set them yourself.
 
 - It checks every answer and every path before it writes anything, so a typo leaves nothing behind.
 - It never overwrites a file that exists. It leaves it, says so, and exits with status 1 so a script
@@ -110,13 +127,15 @@ yourself.
 
 ## Roll back
 
-Unset the variable and the caller job is skipped:
+The reviewer is on by default once the caller is merged. Set the variable to `false` and the caller job
+is skipped:
 
 ```bash
-gh variable delete CLAUDE_REVIEW_ENABLED --repo OWNER/NAME
+gh variable set CI_CODE_REVIEWER_ENABLED --body false --repo OWNER/NAME
 ```
 
-The Apps and secrets can stay in place.
+Delete the variable (or set it to anything but `false`) to turn it back on. The Apps and secrets can stay
+in place.
 
 ## Keeping it honest
 

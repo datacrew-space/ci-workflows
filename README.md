@@ -11,26 +11,46 @@ projects**, a reusable lint and test workflow plus base pre-commit and ruff conf
 and **infra-promote**, which promotes a green commit to a `deploy` branch
 ([docs/infra-deploy.md](docs/infra-deploy.md)).
 
+A shared **Renovate preset** bumps a consumer's `uses`, `tooling-ref` and pre-commit `rev` pins to one commit
+in one pull request ([docs/renovate.md](docs/renovate.md)).
+
+And four **docs hooks** for repositories that publish documentation: internal references, links to
+private trackers, Python samples whose imports don't resolve, and a missing LF `.gitattributes`
+([docs/docs-hooks.md](docs/docs-hooks.md)).
+
 A pull request gets an independent review from a reviewer agent. If the reviewer asks for changes,
 a responder agent may push small fixes to the PR branch, and the PR is reviewed once more. The loop
 ends **green** (ready to merge) or **red** with a `needs-human` label. See the header of
 [`claude-code-review.yml`](.github/workflows/claude-code-review.yml) for the full flow.
 
-> **Status: unproven end to end.** The scripts and the workflow's structure are covered by tests
-> (`tests/`), but the workflow has not been run against a live repository yet. Do a dry run on a test
-> repository before relying on it. Treat it as v0.
+> **Status: v0, run live in this repository.** The `ci-code-reviewer` App reviews this repository's own
+> pull requests with this loop (for example #103, #107, #108 and #111). The onboarding wizard
+> (`scripts/onboard-review-loop.sh`) has only been run against a stand-in `gh`, never a live
+> repository. The scripts and the workflow's structure are covered by
+> tests (`tests/`). Try it on a test repository before relying on it.
 
 ## Use it from a repository
+
+**Start with the [`set-up-ci-flows`](skills/set-up-ci-flows/SKILL.md) skill.** It is the one path: it names
+each agent and the switch that turns it on, marks which steps an agent or script can do and which only
+the owner can, and ends with a check that a real review happened
+(`scripts/check-ci-setup.sh OWNER/NAME`). Connecting the secrets manager is its own skill,
+[`connect-secrets-manager`](skills/connect-secrets-manager/SKILL.md). Ticket setup (triage labels, `docs/agents`
+guides) is [`set-up-tickets`](skills/set-up-tickets/SKILL.md), reached from step 8 of that skill. The manual list, for reference:
 
 1. Create the three GitHub Apps (`ci-code-reviewer`, `ci-review-responder`, `ci-review-orchestrator`)
    and store their `*_APP_ID` / `*_PRIVATE_KEY` pairs, plus `CLAUDE_CODE_OAUTH_TOKEN`, in your
    Infisical project (see the workflow header for the exact names and folders).
-2. Add the repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a machine identity).
+2. Add the repo secrets `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (a machine identity) and the
+   repo variables `INFISICAL_DOMAIN` and `INFISICAL_PROJECT_SLUG`.
 3. Copy [`examples/caller.yml`](examples/caller.yml) to `.github/workflows/claude-code-review.yml`
-   and fill in the placeholders. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
+   and fill in the placeholder. Pin the `uses:` ref **and** `tooling-ref` to the same commit SHA.
+   The reviewer is **on by default** once this file is merged, so do steps 1 and 2 first: a run with an
+   empty secret or variable fails and names what is missing.
 4. Copy the two agent prompts from [`examples/`](examples) to `.agents/agents/` (merge them first: the loop reads them from the base branch) and edit the rules to
    fit the repository. They are templates; the parts marked "CI contract" are read by the workflow.
-5. Set the repository variable `CLAUDE_REVIEW_ENABLED=true` when you want it on.
+5. To turn the reviewer off, set the repository variable `CI_CODE_REVIEWER_ENABLED=false`. Unset, or any
+   other value, leaves it on. Callers that pin an older commit keep the behaviour of that commit.
 
 Updating every repository is then a one-line bump of the pinned SHA in each caller.
 
@@ -48,6 +68,38 @@ Updating every repository is then a one-line bump of the pinned SHA in each call
 | `tooling-ref` | Commit of this repository to take the guard, scanner and report scripts from |
 | `reviewer-agent`, `responder-agent` | Agent prompt paths in the calling repository. They are read from the **base branch**, not from the PR (see design notes). If a file is not on the base yet, the generic template from `tooling-ref` is used, with a warning |
 | `allowed-bots` | Comma-separated logins of every other bot that opens or pushes PRs (see the lesson below). Letters, digits and `-` only; `*` is refused. Default empty |
+| `orchestrator-bot-login` | Login (no `[bot]`) of the review-orchestrator App; default `ci-review-orchestrator`. A finished `review-verdict` set by it on the PR head lets the review skip itself (see below) |
+
+## One review per head
+
+A `gate` job (no model, `statuses: read` only) runs before the review and reads the commit statuses of the PR head. When the newest `review-verdict` is `success` or `failure` **and** the orchestrator App set it, the paid review is skipped and the existing verdict stays as it is; the job summary says so, with the SHA. So `ready_for_review`, `reopened` or a base retarget on an unchanged head cost nothing. The review still runs when the status is `pending`, `error`, missing or set by anyone else, when the workflow is re-run (`run_attempt` above 1), and whenever the gate itself fails. A tooling failure (the review or the responder died, or no verdict came out) is reported as `error`, not `failure`: both are red and block a merge that requires `review-verdict`, but only `error` is retried, so `ready_for_review` or `reopened` on the same head runs the review again. `failure` is reserved for a decision about the code (two rounds did not converge, or the responder pushed nothing) and stays until the head changes. The decision is [`scripts/review-skip.sh`](scripts/review-skip.sh).
+
+### Carried verdict: merging the base into an approved PR
+
+A coordinator that merges the base branch into an approved PR creates a new head with no verdict, and
+a full review would run again for code nobody wrote. When the head has no finished verdict, the gate
+walks first-parent from the head. Every commit since an ancestor that holds an orchestrator-set
+`success` must be a **clean base merge**:
+
+- it has exactly 2 parents;
+- its second parent is an ancestor of `origin/<base>`;
+- `git merge-tree --write-tree <p1> <p2>` produces exactly the commit's tree, so the merge needed no
+  conflict resolution and holds no edit.
+
+If all of that holds, the review is skipped and the orchestrator App sets `review-verdict` to
+`success` on the new head. The status description and the "Review loop" comment say
+`Carried from <sha7>: only clean merges of <base> since`. Only `success` is carried. A `failure`,
+`error` or `pending` orchestrator verdict on the way, a verdict set by anyone else, a non-merge
+commit, a merge of anything but the base, a tree mismatch, a re-run (`run_attempt` above 1) and any
+error in the check all run the normal review. A carried verdict cannot hide new PR code, because
+tree equality with the automatic merge is required: the merge adds only what is already on the base.
+The decision is [`scripts/review-carry.sh`](scripts/review-carry.sh). The gate fetches the head and
+the base branch as commits and trees only (`--filter=blob:none`), not the full clone the review does.
+
+**Upgrading.** Callers get this only after bumping their `uses:` and `tooling-ref` pin. The `gate` job
+now asks for `contents: read` besides `statuses: read` (to fetch history), so a caller whose workflow
+or job sets narrower `permissions` must allow it. The orchestrator App needs no new permission: the
+`report` job already holds its token (`statuses: write`, `pull-requests: write`, `issues: write`).
 
 ## Upgrading: the reviewer App needs Issues: read
 
@@ -59,12 +111,17 @@ change) before you move a caller to this version. Until then the review job fail
 ## Lesson learned: `allowed-bots`
 
 `claude-code-action` refuses to start on a PR whose actor is a bot unless that bot is listed in
-`allowed_bots`. The review loop always allows its own responder. **Every other bot that opens or pushes
+`allowed_bots`. The review loop always allows its own responder, and passes the same list to both the
+reviewer and the responder steps (a bot-opened PR triggers both as that bot). **Every other bot that opens or pushes
 PRs must be added too**, for example the issue dispatcher's GitHub App: otherwise its PR gets no review,
 the run fails before it starts, and `review-verdict` never leaves `pending`. This workflow exposes it as
 the `allowed-bots` input (added together with the dispatcher; before that only the responder could be
 allowed): `allowed-bots: my-implementer-app` (the app's slug, without `[bot]`). It only adds to the list
-and never accepts `*`. **Not yet validated:** the dispatcher run described below stopped at PR-open; a
+and never accepts `*`. The same goes for the App behind `ready-when-green`: it is the actor of the
+`ready_for_review` event, so without its slug here the review of every PR it marks ready fails with
+`Workflow initiated by non-human actor` (observed live, and observed fixed by adding the slug). A PR
+opened before the caller changed can keep running the old caller file until its branch is updated from
+the base. **Not yet validated:** the dispatcher run described below stopped at PR-open; a
 bot-initiated review of that PR has not been observed.
 
 ## Factory pieces
@@ -77,9 +134,12 @@ checked out from this repository at `tooling-ref`, never from the repository bei
 | Piece | Status |
 |---|---|
 | Issue dispatcher | Partly validated live; see below |
-| Ready when green | **Never run live**; unit-tested only |
+| Ready when green | Validated live once: CI went green on a labelled draft, the PR was marked ready, the label came off and the review loop ran. Stacks not observed |
 | Label-gated auto-merge | Decision script tested against a stand-in `gh`; **never run live**; concurrency question open |
+| Runner selection | Decision script unit-tested; **never run live**; see [`docs/select-runner.md`](docs/select-runner.md) |
 | Letta Code | Decision step tested by running it; **never run live** |
+| PR title check | Check script run against valid, invalid and hostile titles; **never run live** |
+| Release (release-please) | Workflow shape and example configs unit-tested; the `uv.lock` updater run against release-please 17.11.2 on a real lockfile; **never run live** |
 | Work status script | Unit-tested against canned `gh` output |
 | Claude Code hooks (examples) | Unit-tested; used in interactive sessions before being ported here |
 
@@ -116,6 +176,13 @@ implementer agent on it, and opens a PR with `Closes #N`. An issue that ends wit
 `mcp-config` and `mcp-allowed-tools` (an MCP server for the agent; **off by default**), and
 `secret-source` (`github` by default, or `infisical` with `infisical-domain`, `infisical-project-slug`,
 `infisical-env-slug`, `infisical-claude-path`, `infisical-github-path`).
+
+**How the agent commits.** The base tool list admits two git write commands and no other form:
+`git add -- <paths>` and `git commit -m '<subject>' -m '<body>'`. The messages go in single quotes,
+because a backtick or `$` inside double quotes is refused as a command substitution. The workflow's
+prompt says all of this. Do not teach another form in your agent file (`git add -A`, `git add <paths>`
+without `--`, a heredoc message): the command is refused, the agent commits nothing, and its finished
+work is lost with the runner. The same holds for the review responder.
 
 **Draft PRs.** The agent's PR opens as a **draft** by default (`draft: true`). In a repository whose
 automation merges any non-draft PR on green CI, "ready" can mean "merged", so an agent-written PR must
@@ -185,11 +252,22 @@ issue dispatcher adds it to the PRs it opens; a person or an agent started by ha
 the `ci-ok` check is green on its head, the PR is marked ready (which starts the review loop) and the
 label is removed. A stacked PR waits while the PR it is based on is still a draft. No label, no flip.
 
-**Setup.** Make a GitHub App (pull requests write, issues write, checks read, statuses read; it can be the same app as another) and
+**Setup.** Make a GitHub App (pull requests write, contents write, issues write, checks read, statuses read,
+actions read; it can be the same app as another: `ci-review-responder` already has all of these, while
+`ci-review-orchestrator` needs Contents write, Checks read and Actions read added) and
 store `READY_APP_ID` and `READY_APP_PRIVATE_KEY`. Copy
 [`examples/ready-when-green-caller.yml`](examples/ready-when-green-caller.yml), set the CI workflow name
 it listens to, pin the SHA, and set `READY_WHEN_GREEN_ENABLED=true`. Your CI must publish a check called
-`ci-ok` (or set `ci-check`): one required job that depends on all the others.
+`ci-ok` (or set `ci-check`): one required job that depends on all the others. Then add the App's slug to
+`allowed-bots` in your review caller, unless it is the review loop's own responder App: otherwise the
+review started by marking the PR ready is refused, because the actor is a bot that is not listed (see the
+lesson above). If it is the responder, the review that follows counts as round 2 (the round counter reads who sent the
+event), so a first `changes-requested` goes straight to a human. Prefer a separate App and list it.
+
+Contents write is there because GitHub refuses to mark a draft ready for a token without it. The job
+checks out only this tooling repository and runs no pull request code. Give the App that permission
+**before** you pin a commit that requests it: a token request for a scope the installation lacks is
+refused outright, and every run then fails at the mint step.
 
 If this repository also runs the issue dispatcher and merges any non-draft PR on green CI alone, set the
 dispatcher's `ready-for-review-label: ""` **before** you enable this workflow. The dispatcher labels every
@@ -203,8 +281,10 @@ the job checks out only this tooling repository, never PR code, and no event tex
 app token is needed because a PR marked ready with `GITHUB_TOKEN` would start no workflow. Fork PRs are
 never touched, and a missing or pending `ci-ok` is never read as green.
 
-**Validated vs unverified.** Unit-tested (`tests/test_ready_when_green.py`). **It has never run live**, so the trigger wiring, the token scopes and the flip itself are
-unverified.
+**Validated vs unverified.** Unit-tested (`tests/test_ready_when_green.py`), and run live once: CI went
+green on a labelled draft, the PR was marked ready, the label came off and the review loop ran. Not yet
+observed: a stack cascading (a parent marked ready starting its child), and a run with
+`secret-source: infisical`.
 
 ### Label-gated auto-merge (`auto-merge.yml`)
 
@@ -317,6 +397,51 @@ shape is pinned there. What the action does (its triggers, its write-access chec
 bots, its branch checkout) was read in its source at the pinned commit and never run here. **This
 workflow has never run live**: the check name, the behaviour of the expressions on real events, the
 API calls with the job's token, and the fork refusal are all unverified.
+
+### PR title check (`pr-title.yml`)
+
+**What it does.** Fails a pull request whose title is not `type(optional scope)!: subject`, so
+squash-merge subjects share one style. It prints the format and an example on failure. Optional:
+to enforce it, make its check, `title / title` from the example caller, a required status check. It
+cannot join `ci-ok`'s `needs`, because `ci-ok` lives in another workflow file and `needs` only names
+jobs in the same file. Before requiring it, note that dependency-bot titles (`Bump x from 1 to 2`)
+and GitHub's `Revert "..."` titles fail: set the bot's commit prefix (for example `chore(deps):`) and
+edit revert titles.
+
+**Setup.** Copy [`examples/pr-title-caller.yml`](examples/pr-title-caller.yml) and pin the SHA. Keep
+`edited` in its `types`, so fixing the title reruns the check without a push. Body and base edits
+fire it too; each run takes a few seconds of a runner.
+
+**Inputs.** `runs-on`, `types` (allowed types, lowercase letters, separated by spaces, commas or
+newlines; default the Conventional Commits set `build chore ci docs feat fix perf refactor revert style
+test`). A scope may not contain spaces or parentheses.
+
+**Security model.** No permissions, no checkout and no third-party action. The title reaches the shell
+only through `env`, is matched as data and is never printed.
+
+**Validated vs unverified.** The step's script is run for real in `tests/test_pr_title.py`, including a
+title with `$(...)`, backticks and a workflow command. **It has never run live**, so the check name
+`title / title` is expected, not observed.
+
+### Release (`release.yml`)
+
+**What it does.** Wraps release-please in manifest mode: merging Conventional Commit PRs keeps a
+standing release PR (next semver version and changelog) up to date; merging it creates the tag and the
+GitHub release and sets outputs (`release-created`, `tag-name`, `version`, `sha`, per-path `releases`).
+The caller's publish or deploy job `needs` the release job and runs on those outputs in the same run,
+never on a tag-push trigger (tags made with the default token start no workflow). Python uv packages
+get `pyproject.toml` and `uv.lock` bumped together; repositories without a package use the `simple` type.
+
+**Setup.** Copy [`examples/release-caller.yml`](examples/release-caller.yml) and the config files from
+[`examples/release-please/`](examples/release-please), pin the SHA, and optionally add a
+`RELEASE_PLEASE_TOKEN` secret so the release PR runs the required checks. Adoption, token setup,
+monorepos, the pre-1.0 rules and migrating a hand-written tag workflow are in
+[`docs/release.md`](docs/release.md).
+
+**Inputs.** `runs-on`, `config-file`, `manifest-file`, `target-branch`; optional secret `token`.
+
+**Security model.** `contents`, `pull-requests` and `issues: write` on one job and nothing else, no
+checkout, the action pinned by commit SHA, and a refusal to run from a pull request event.
 
 ### Work status (`scripts/work_status.py`)
 

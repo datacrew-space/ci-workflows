@@ -3,6 +3,7 @@
 #        check-private-terms.sh [--require] --message FILE
 #        check-private-terms.sh [--require] --range BASE..HEAD
 #        check-private-terms.sh [--require] --all-history
+#        check-private-terms.sh [--require] --stdin LABEL
 #
 # Refuses text that matches a private-terms denylist: names of private repositories, internal
 # hostnames, account names, local path patterns, personal email domains. Secret scanners look for
@@ -26,6 +27,10 @@
 # message and its author/committer names, plus, for --range, the net diff from the merge base.
 # NOT scanned: branch and tag names, and a term split across two lines.
 #
+# --stdin LABEL scans free text on stdin (issue and comment bodies, a file path): every line is text,
+# including lines that start with `#` (markdown headings), and the report names LABEL, the line and
+# the entry number. Callers pass a label that carries no private text.
+#
 # The report names the commit, the file and line, and the entry number: whoever reads a public log
 # can correlate public text with entry numbers, though never learns the entry itself.
 #
@@ -41,13 +46,13 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --require) require=1 ;;
     --staged | --all-history) mode="$1" ;;
-    --message | --range)
+    --message | --range | --stdin)
       mode="$1"
       arg="${2:?$1 needs a value}"
       shift
       ;;
     *)
-      echo "usage: check-private-terms.sh [--require] (--staged | --message FILE | --range A..B | --all-history)" >&2
+      echo "usage: check-private-terms.sh [--require] (--staged | --message FILE | --range A..B | --all-history | --stdin LABEL)" >&2
       exit 2
       ;;
   esac
@@ -141,6 +146,9 @@ status=0
 case "$mode" in
   --staged)
     $G diff --cached -U0 --text --no-color --diff-filter=ACMR | nul | scan_patch || status=1
+    ;;
+  --stdin)
+    tr -d '' | scan_lines "$arg" || status=1
     ;;
   --message)
     [ -f "$arg" ] || { echo "check-private-terms.sh: no such file" >&2; exit 2; }

@@ -30,6 +30,9 @@ CI (see the "public tooling repository" row in
    owner before changing protection, rulesets or merge settings: they are the owner's call.
 4. **Add automation one role at a time.** Each role (review, respond, report, implement, publish) gets
    its own GitHub App and per-job tokens. Follow [references/github-apps.md](references/github-apps.md).
+   For the review loop and the other CI agents, follow the one path in
+   [`set-up-ci-flows`](../set-up-ci-flows/SKILL.md) (it starts with
+   [`connect-secrets-manager`](../connect-secrets-manager/SKILL.md)).
    Done when the role's "Mint ... token" step is green on one controlled run.
 5. **Wire the PR flow**: review loop, ready label, issue links, stacks. See
    [references/review-loop.md](references/review-loop.md).

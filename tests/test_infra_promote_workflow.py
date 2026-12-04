@@ -94,6 +94,30 @@ def test_a_red_check_stops_at_once_and_only_undecided_is_retried():
     assert "was never green" in run
 
 
+def test_the_retry_loop_survives_bash_e_and_retries_exit_2(tmp_path):
+    """The step has no `shell:`, so GitHub runs it as `bash -e`; an exit 2 must not abort it."""
+    import os
+    import subprocess
+    import sys
+
+    run = step("Require the check to be green on this commit")["run"].replace("sleep 10", "true")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    count = tmp_path / "count"
+    (scripts / "check_required_green.py").write_text(
+        "import pathlib, sys\n"
+        f"p = pathlib.Path({str(count)!r})\n"
+        "n = int(p.read_text()) + 1 if p.exists() else 1\n"
+        "p.write_text(str(n))\n"
+        "sys.exit(2 if n < 3 else 0)\n"
+    )
+    env = {"TOOLING": tmp_path.as_posix(), "REPO": "o/r", "SHA": "a" * 40, "CHECK": "ci-ok", "PATH": os.environ["PATH"]}
+    run = run.replace("python ", f'"{Path(sys.executable).as_posix()}" ')
+    done = subprocess.run(["bash", "-e", "-c", run], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert count.read_text() == "3"
+
+
 def test_checkout_uses_the_optional_token_and_full_history():
     with_ = STEPS[0]["with"]
     assert with_["fetch-depth"] == 0
