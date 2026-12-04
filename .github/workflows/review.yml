@@ -47,6 +47,9 @@ jobs:
       runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
       reviewer-agent: .agents/agents/code-reviewer.md
       responder-agent: .agents/agents/review-responder.md
+      # Renovate opens the dependency PRs; without this the action refuses to run for it ("non-human
+      # actor") and the review dies as a tooling failure. Only this bot, never `*`.
+      allowed-bots: renovate
       # No push-runs-on: the responder stays off, so the loop reviews but never pushes fixes.
     secrets:
       INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
