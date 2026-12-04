@@ -38,6 +38,30 @@ runners:
   it names the first failed condition, such as `no-valid-self-hosted-label`.
 - No file, or no `runners:` block, changes nothing: hosted unless you pass inputs.
 
+### One runner per person
+
+When each person has their own machine, map each login to its own label instead. The work of each
+person then runs on their runner, never on someone else's:
+
+```yaml
+local-runners:
+  octocat: [self-hosted, linux]
+  hubot: [self-hosted, linux, hubot-box]   # hubot registers a runner with this extra label
+```
+
+- Self-hosted is chosen under the same rules as above (private repository, allowed event, actor and
+  triggering actor listed). The label is the **owner's**: the pull request author for a
+  `pull_request` event, the actor otherwise. If `hubot` re-runs a pull request by `octocat`, it runs
+  on `octocat`'s label.
+- Logins compare case-insensitively. A repeated login, a name that is not a GitHub login, a tab, an
+  empty or unusable label, or a repeated `local-runners:` block gives no values: hosted.
+- When `local-runners:` is present and the `trusted-actors` input is `[]`, this form is used and
+  the `trusted-runs-on` input and the `runners:` block are ignored. A `trusted-actors` input that is set
+  turns it off and the flat form above applies.
+- To add a person: they add their own line, and register a runner for the repository that carries the
+  label they chose. Registering the runner happens in GitHub, outside this file. Give each person's
+  label something only their runner has, or one person's jobs can land on another's machine.
+
 ## Interface
 
 | Input | Default | Meaning |
