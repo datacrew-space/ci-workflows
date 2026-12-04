@@ -14,6 +14,10 @@ taken from the `runners:` block of CONFIG_FILE:
       self-hosted: [self-hosted, linux]     # or a single label
       trusted-actors: [octocat, hubot]   # or a "- login" block list
 
+A `local-runners:` block maps each login to its own label (`octocat: [self-hosted, linux]`). When it is present
+and TRUSTED_ACTORS is empty, each account runs on its own label: the pull request author for a pull request,
+the actor otherwise. TRUSTED_RUNS_ON and the `runners:` block are then ignored (LOCAL_RUNNERS, a JSON object).
+
 Other top-level keys in the file are ignored. A file that does not fit this shape gives no values, so the
 answer is hosted. The parser is deliberately small: it accepts only this shape, and needs no YAML library.
 
@@ -37,6 +41,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 HOSTED = '"ubuntu-latest"'
@@ -101,18 +106,16 @@ def _items(value: str, block: list[str]) -> list[str] | str | None:
     return items
 
 
-def parse_config(text: str) -> dict[str, str]:
-    """`{"TRUSTED_RUNS_ON": json, "TRUSTED_ACTORS": json}` from a config.yaml, or {} when unusable.
+LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 
-    Reads only the `runners:` block (two-space indent, `self-hosted` and `trusted-actors`). Tabs,
-    a repeated `runners:` key, a repeated or unknown key inside it, or any other shape give {}.
-    """
-    lines = [raw.split(" #")[0].rstrip() if not raw.lstrip().startswith("#") else "" for raw in text.splitlines()]
-    if any("	" in raw for raw in lines):
-        return {}
-    starts = [i for i, raw in enumerate(lines) if raw == "runners:"]
-    if len(starts) != 1:
-        return {}
+
+def _block(lines: list[str], name: str) -> list[str] | None | bool:
+    """Body lines of the top-level `name:` block, None when absent, False when it appears twice."""
+    starts = [i for i, raw in enumerate(lines) if raw == f"{name}:"]
+    if not starts:
+        return None
+    if len(starts) > 1:
+        return False
     body: list[str] = []
     for raw in lines[starts[0] + 1 :]:
         if not raw:
@@ -120,30 +123,70 @@ def parse_config(text: str) -> dict[str, str]:
         if not raw.startswith(" "):
             break
         body.append(raw)
+    return body
+
+
+def _entries(body: list[str], valid) -> dict[str, tuple[str, list[str]]] | None:
+    """`key: value` entries at two-space indent, each with its deeper lines; None on any other shape."""
     entries: dict[str, tuple[str, list[str]]] = {}
     current: str | None = None
     for raw in body:
         if raw.startswith("  ") and not raw.startswith("   ") and ":" in raw:
             key, _, value = raw.strip().partition(":")
-            if key in entries or key not in ("self-hosted", "trusted-actors"):
-                return {}
+            if key in entries or not valid(key):
+                return None
             entries[key] = (value, [])
             current = key
         elif current is not None and raw.startswith("    "):
             entries[current][1].append(raw)
         else:
-            return {}
+            return None
+    return entries
+
+
+def parse_config(text: str) -> dict[str, str]:
+    """Values from a config.yaml, or {} when unusable.
+
+    Reads the `runners:` block (two-space indent, `self-hosted` and `trusted-actors`) and the
+    `local-runners:` block (`login: label`). Tabs, a repeated block, a repeated or unknown key, a
+    login that is not a GitHub login, or any other shape give {}. Keys: TRUSTED_RUNS_ON,
+    TRUSTED_ACTORS (JSON), LOCAL_RUNNERS (JSON object, lower-cased login to label).
+    """
+    lines = [raw.split(" #")[0].rstrip() if not raw.lstrip().startswith("#") else "" for raw in text.splitlines()]
+    if any("	" in raw for raw in lines):
+        return {}
     out: dict[str, str] = {}
-    for key, (value, block) in entries.items():
-        parsed = _items(value, block)
-        if parsed is None:
+    runners = _block(lines, "runners")
+    if runners is False:
+        return {}
+    if runners is not None:
+        entries = _entries(runners, lambda k: k in ("self-hosted", "trusted-actors"))
+        if entries is None:
             return {}
-        if key == "self-hosted":
-            out["TRUSTED_RUNS_ON"] = json.dumps(parsed)
-        elif isinstance(parsed, list):
-            out["TRUSTED_ACTORS"] = json.dumps(parsed)
-        else:
+        for key, (value, block) in entries.items():
+            parsed = _items(value, block)
+            if parsed is None:
+                return {}
+            if key == "self-hosted":
+                out["TRUSTED_RUNS_ON"] = json.dumps(parsed)
+            elif isinstance(parsed, list):
+                out["TRUSTED_ACTORS"] = json.dumps(parsed)
+            else:
+                return {}
+    local = _block(lines, "local-runners")
+    if local is False:
+        return {}
+    if local is not None:
+        entries = _entries(local, lambda k: LOGIN.fullmatch(k) is not None)
+        if not entries:
             return {}
+        mapping: dict[str, object] = {}
+        for login, (value, block) in entries.items():
+            parsed = _items(value, block)
+            if parsed is None or _parse_label(json.dumps(parsed)) is None or login.casefold() in mapping:
+                return {}
+            mapping[login.casefold()] = parsed
+        out["LOCAL_RUNNERS"] = json.dumps(mapping)
     return out
 
 
@@ -157,6 +200,59 @@ def _config_values(path: str) -> dict[str, str]:
         return {}
 
 
+def _parse_local(raw: str) -> dict[str, str] | None:
+    """Lower-cased login to validated label JSON, or None when the map is unusable."""
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or not value:
+        return None
+    out: dict[str, str] = {}
+    for login, label in value.items():
+        parsed = _parse_label(json.dumps(label))
+        key = str(login).strip().casefold()
+        if parsed is None or not key or key in out:
+            return None
+        out[key] = parsed
+    return out
+
+
+def _decide_per_actor(
+    *,
+    event_name: str,
+    actor: str,
+    triggering_actor: str,
+    repo_visibility: str,
+    repo: str,
+    pr_author: str,
+    pr_head_repo: str,
+    local_runners: str,
+) -> tuple[str, str]:
+    """Each listed account runs on its own label. The owner is the pull request author, else the actor."""
+    labels = _parse_local(local_runners)
+    if labels is None:
+        return HOSTED, "no-valid-self-hosted-label"
+    if repo_visibility != "private":
+        return HOSTED, "repository-not-private"
+    if event_name not in EVENTS:
+        return HOSTED, "event-not-allowed"
+    who = actor.strip().casefold()
+    if not who or who not in labels:
+        return HOSTED, "actor-not-trusted"
+    trig = triggering_actor.strip().casefold()
+    if not trig or trig not in labels:
+        return HOSTED, "triggering-actor-not-trusted"
+    owner = who
+    if event_name == "pull_request":
+        owner = pr_author.strip().casefold()
+        if not owner or owner not in labels:
+            return HOSTED, "pr-author-not-trusted"
+        if not repo.strip() or pr_head_repo.strip().casefold() != repo.strip().casefold():
+            return HOSTED, "pr-head-not-same-repository"
+    return labels[owner], "trusted"
+
+
 def decide(
     *,
     event_name: str,
@@ -168,8 +264,20 @@ def decide(
     pr_head_repo: str,
     trusted_runs_on: str,
     trusted_actors: str,
+    local_runners: str = "",
 ) -> tuple[str, str]:
     """(runs-on JSON, reason). The reason names the failed condition, or is `trusted`."""
+    if local_runners.strip():
+        return _decide_per_actor(
+            event_name=event_name,
+            actor=actor,
+            triggering_actor=triggering_actor,
+            repo_visibility=repo_visibility,
+            repo=repo,
+            pr_author=pr_author,
+            pr_head_repo=pr_head_repo,
+            local_runners=local_runners,
+        )
     label = _parse_label(trusted_runs_on)
     if label is None:
         return HOSTED, "no-valid-self-hosted-label"
@@ -197,6 +305,7 @@ def main() -> int:
     runs_on = env("TRUSTED_RUNS_ON", "").strip() or from_file.get("TRUSTED_RUNS_ON", "")
     actors_in = env("TRUSTED_ACTORS", "").strip()
     actors = actors_in if actors_in not in ("", "[]") else from_file.get("TRUSTED_ACTORS", "[]")
+    local = from_file.get("LOCAL_RUNNERS", "") if actors_in in ("", "[]") else ""
     answer, reason = decide(
         event_name=env("EVENT_NAME", ""),
         actor=env("ACTOR", ""),
@@ -207,6 +316,7 @@ def main() -> int:
         pr_head_repo=env("PR_HEAD_REPO", ""),
         trusted_runs_on=runs_on,
         trusted_actors=actors,
+        local_runners=local,
     )
     line = f"runs-on={answer}\n"
     target = env("GITHUB_OUTPUT")

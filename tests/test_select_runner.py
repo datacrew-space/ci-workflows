@@ -296,6 +296,78 @@ def test_a_config_that_does_not_fit_the_shape_gives_hosted(tmp_path, text):
     assert run(tmp_path, with_config(tmp_path, text))[0] == HOSTED
 
 
+LOCAL = """local-runners:
+  octocat: [self-hosted, linux]
+  Hubot: [self-hosted, linux, hubot-box]
+"""
+OCTO = '["self-hosted", "linux"]'
+HUBOT = '["self-hosted", "linux", "hubot-box"]'
+
+
+def local_env(tmp_path: Path, text: str = LOCAL, **override: str) -> dict[str, str]:
+    return with_config(tmp_path, text, **{"ACTOR": "octocat", "TRIGGERING_ACTOR": "octocat", **override})
+
+
+def test_each_listed_account_runs_on_its_own_label(tmp_path):
+    assert run(tmp_path, local_env(tmp_path))[0] == OCTO
+    assert run(tmp_path, local_env(tmp_path, ACTOR="hubot", TRIGGERING_ACTOR="HUBOT"))[0] == HUBOT
+
+
+def test_an_unlisted_account_is_hosted_in_the_per_account_form(tmp_path):
+    env = local_env(tmp_path, ACTOR="stranger", TRIGGERING_ACTOR="stranger")
+    assert run(tmp_path, env)[0] == HOSTED
+    assert run(tmp_path, local_env(tmp_path, TRIGGERING_ACTOR="stranger"))[0] == HOSTED
+
+
+def test_a_pull_request_uses_the_authors_label_even_when_another_account_reruns_it(tmp_path):
+    pr = {"EVENT_NAME": "pull_request", "PR_HEAD_REPO": "org/repo"}
+    env = local_env(tmp_path, ACTOR="hubot", TRIGGERING_ACTOR="hubot", PR_AUTHOR="octocat", **pr)
+    assert run(tmp_path, env)[0] == OCTO
+    env = local_env(tmp_path, PR_AUTHOR="stranger", **pr)
+    assert run(tmp_path, env)[0] == HOSTED
+    env = local_env(tmp_path, PR_AUTHOR="octocat", **{**pr, "PR_HEAD_REPO": "fork/repo"})
+    assert run(tmp_path, env)[0] == HOSTED
+
+
+def test_the_per_account_form_still_needs_a_private_repository(tmp_path):
+    assert run(tmp_path, local_env(tmp_path, REPO_VISIBILITY="public"))[0] == HOSTED
+
+
+def test_a_set_trusted_actors_input_turns_the_per_account_form_off(tmp_path):
+    env = local_env(tmp_path, TRUSTED_ACTORS='["octocat"]', TRUSTED_RUNS_ON='"local-fleet"')
+    assert run(tmp_path, env)[0] == '"local-fleet"'
+
+
+def test_the_per_account_form_wins_over_the_flat_block_in_the_same_file(tmp_path):
+    env = local_env(tmp_path, CONFIG + LOCAL)
+    assert run(tmp_path, env)[0] == OCTO
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "local-runners:\n  octocat: [self-hosted]\n  OctoCat: [self-hosted]\n",  # duplicate login, case-folded
+        "local-runners:\n  octocat: [self-hosted]\nlocal-runners:\n",  # repeated block
+        "local-runners:\n  octo cat: [self-hosted]\n",  # not a login
+        "local-runners:\n  -octocat: [self-hosted]\n",  # login may not start with a dash
+        "local-runners:\n  octocat:\n",  # no label
+        "local-runners:\n  octocat: []\n",  # empty label list
+        "local-runners:\n  octocat: [self-hosted, {x: 1}]\n",  # nested
+        "local-runners:\n\toctocat: [self-hosted]\n",  # tab
+        "local-runners:\n",  # empty block
+        "local-runners: [octocat]\n",  # not a mapping
+    ],
+)
+def test_a_malformed_per_account_block_gives_hosted(tmp_path, text):
+    assert run(tmp_path, local_env(tmp_path, text))[0] == HOSTED
+
+
+def test_a_malformed_per_account_block_does_not_fall_back_to_the_flat_form(tmp_path):
+    bad = CONFIG + "local-runners:\n  octocat: [self-hosted]\n  octocat: [other]\n"
+    env = with_config(tmp_path, bad)
+    assert run(tmp_path, env)[0] == HOSTED
+
+
 def test_the_workflow_reads_config_from_the_base_commit_without_credentials(doc):
     steps = doc["jobs"]["select"]["steps"]
     (checkout,) = [s for s in steps if "config.yaml" in s.get("name", "")]
