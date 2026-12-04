@@ -398,7 +398,7 @@ jobs:
       - name: Run the implementer agent
         id: implement-agent
         continue-on-error: true
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           MCP_TOKEN: ${{ secrets.MCP_TOKEN || env.MCP_TOKEN }}
         with:
