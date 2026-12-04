@@ -1,0 +1,112 @@
+---
+status: accepted
+---
+
+# A child repository inherits from its parent through a scaffold lock
+
+Repositories that start from this one copy its agent prompts, docs and config, then edit the
+copies. Nothing records which parent text a copy came from, so the copies drift: the on-demand
+reviewer agent here still pins an older, more expensive model than the baseline repository that
+copied it and kept improving it. We decide that a **child** repository records its **parent** and a
+pinned commit in a **scaffold lock**, that each inherited file has one of three **kinds** with its
+own rule, and that a hook and CI refuse an edit to parent-owned text unless it is **promoted**
+upstream or moved into a local addendum.
+
+## The three kinds
+
+| Kind | What it covers | How a child inherits it | Can it drift? |
+|---|---|---|---|
+| **Referenced** | Reusable workflows, pre-commit hooks | `uses: ...@sha`. Never copied. | No. The child only changes its pin. |
+| **Layered** | Agent prompts, `AGENTS.md`, `docs/agents/*`, config with an `extend` | The parent's text is the base. The child's addendum comes after it. | Only if someone edits the base text. |
+| **Seeded** | Caller workflows, release manifests, labels | Copied once. The child owns it afterwards. | Not checked, except that pinned refs resolve. |
+
+Layered splits in two, because not every consumer can compose at runtime:
+
+- **Runtime-layered.** A workflow loads the parent text, then appends the child's addendum. The CI
+  reviewer and responder prompts are this: the workflow already falls back to the parent's
+  template when the child has none.
+- **Build-time-layered.** A static file with no include mechanism, such as a plugin agent. A sync
+  step writes one file: the parent text, a marker line, then the child's addendum. The lock hashes
+  only the part above the marker.
+
+## The scaffold lock
+
+A `.scaffold.lock` at the child's root holds the parent repository, the pinned commit, and one
+entry per inherited file: its path, its parent path, its kind, and the hash of the parent's text at
+that commit. Scaffolding writes it. A child's parent is its immediate parent only; the checks follow
+the chain upward.
+
+## Enforcement
+
+- **Pre-commit hook and the same check in CI**, published from this repository. A staged
+  edit to the parent-owned part of a layered file fails with a message that names two ways out:
+  put the change in the addendum, or run `promote`.
+- **Agent hook.** Where an agent harness supports it, a pre-edit hook reads the same lock and asks
+  whether a change is local to this repository and its children, or goes to every child of the
+  parent.
+- **`promote <file>`** opens a pull request against the parent with the child's change. It is a
+  publishing action: the diff and the pull request text pass the parent's public-repo guards, and
+  nothing private from the child may appear in either.
+- **`sync`** moves the pin to a newer parent commit and shows the diff for every locked file.
+
+## Engine
+
+The scaffold lock is our own file and the single record of inheritance. We build the lock, the
+drift check, `promote`, `sync` and the layered-file generator ourselves, and we do not depend on
+Copier or Cruft for existing repositories. Copier stays a candidate for seeding brand-new children
+only, to be revisited after the pilots.
+
+Why, from the evaluation (read 2026-12-04):
+
+- **Adopting a hand-copied repository is not first-class in Copier.** The adoption command is an
+  open proposal (<https://github.com/copier-org/copier/issues/2486>). The workarounds are a forced
+  re-copy or a hand-written `.copier-answers.yml` that points at the parent commit the copy came
+  from. Retroactive adoption is our main need.
+- **Chaining is hand-wired.** Two levels of template work only through meta-templates, one answers
+  file per level (<https://github.com/copier-org/copier/issues/934>, open).
+- **No drift detection.** `copier check-update` only reports that a newer template exists. Cruft's
+  `diff --exit-code` fails on local differences but has no notion of parent-owned versus child-owned
+  text.
+- **No layering and no per-file "never edit" flag.** `_skip_if_exists` gives the seeded behaviour
+  only. Base-plus-addendum is not supported.
+- **A second record.** Copier's answers file would sit beside our lock and have to be kept in step
+  with it, for a benefit limited to the seeded half.
+- Health: Copier is maintained (9.19.1, 2026-10-13, Python 3.10 or newer, about 95 open issues).
+  Cruft's last release is 2024-12-25. Windows support is unconfirmed for both.
+
+What we build: the lock and its hash check, the layered-file generator, `promote`, `sync`, and a
+script that finds the parent commit each existing copy came from. What stays outside any tool:
+referenced files (`uses: ...@sha` and hooks).
+
+## Considered options
+
+- **Keep copying and rely on review.** Rejected: it is the current state, and it drifted.
+- **Make every layered file a reference.** Rejected: a plugin agent and a repository's own
+  `AGENTS.md` must exist as files in the child.
+- **Copier or Cruft as the engine.** Rejected for existing repositories, for the reasons under
+  *Engine*; kept as a candidate for seeding new children.
+- **A monorepo.** Rejected: children are separate repositories with their own owners and release
+  cycles.
+
+## Rollout
+
+1. **Read-only drift report first.** For each child, hash every file that matches a parent file
+   against the parent at a pinned commit and label it `match`, `diverged` or `missing`. No hook yet.
+   Expect a large first number. Cluster the findings and fix the rules before any hook blocks.
+2. **Pilot 1: the on-demand reviewer agent.** The child's copy is newer and already uses
+   `model: inherit`. Promote its current text into this repository, then make the child's copy a
+   locked, build-time-layered file.
+3. **Pilot 2: the CI reviewer prompt**, which is runtime-layered.
+4. Ship the lock format, the hook, `promote` and `sync` as separate pull requests under one
+   tracking issue, then migrate children one at a time, each as its own reviewed pull request.
+
+Each pilot is a test of this decision. A pilot that shows the three kinds or the lock are wrong
+amends this ADR with a dated addendum.
+
+## Consequences
+
+- Improving a child's copy of inherited text no longer silently diverges from the parent: it
+  either goes upstream or becomes a labelled local addendum.
+- A child cannot take a parent change without moving its pin, so every child has a visible
+  version of the parent.
+- Migration is real work per repository, and the first drift report will show how much.
