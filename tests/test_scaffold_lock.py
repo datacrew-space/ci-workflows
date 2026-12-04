@@ -100,13 +100,75 @@ def test_bad_lock_is_a_config_error(tmp_path):
     assert run(tmp_path).returncode == 2
 
 
-def test_verify_parent_passes_when_hash_matches(tmp_path):
+def git_parent(tmp_path: Path, sha_matches: bool = True) -> Path:
+    parent = tmp_path / "parent"
+    (parent / "agents").mkdir(parents=True)
+    (parent / "agents" / "x.md").write_text(PARENT_TEXT, encoding="utf-8")
+    git = ["git", "-C", str(parent), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git[:3], "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    return parent
+
+
+def pin_to_head(root: Path, parent: Path) -> None:
+    head = subprocess.run(["git", "-C", str(parent), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    lock = json.loads((root / ".scaffold.lock").read_text())
+    lock["commit"] = head
+    (root / ".scaffold.lock").write_text(json.dumps(lock))
+    f = root / "agents" / "x.md"
+    f.write_text(f.read_text().replace(SHA, head), newline="")
+
+
+def test_verify_parent_passes_when_hash_and_pin_match(tmp_path):
+    parent = git_parent(tmp_path)
+    child = tmp_path / "child"
+    child.mkdir()
+    root = make_child(child)
+    pin_to_head(root, parent)
+    assert run(root, "--verify-parent", str(parent)).returncode == 0
+
+
+def test_verify_parent_fails_closed_when_dir_is_not_a_git_checkout(tmp_path):
     parent = tmp_path / "parent"
     (parent / "agents").mkdir(parents=True)
     (parent / "agents" / "x.md").write_text(PARENT_TEXT, encoding="utf-8")
     child = tmp_path / "child"
     child.mkdir()
-    assert run(make_child(child), "--verify-parent", str(parent)).returncode == 0
+    r = run(make_child(child), "--verify-parent", str(parent))
+    assert r.returncode == 2 and "cannot read the commit" in r.stderr
+
+
+def test_verify_parent_fails_when_checkout_is_at_another_commit(tmp_path):
+    parent = git_parent(tmp_path)
+    child = tmp_path / "child"
+    child.mkdir()
+    r = run(make_child(child), "--verify-parent", str(parent))  # lock pins SHA ("aaaa..."), checkout is elsewhere
+    assert r.returncode == 1 and "lock pins" in r.stderr
+
+
+def test_verify_parent_fails_when_parent_file_is_missing(tmp_path):
+    parent = git_parent(tmp_path)
+    child = tmp_path / "child"
+    child.mkdir()
+    root = make_child(child)
+    pin_to_head(root, parent)
+    lock = json.loads((root / ".scaffold.lock").read_text())
+    lock["files"][0]["parent_path"] = "agents/gone.md"
+    (root / ".scaffold.lock").write_text(json.dumps(lock))
+    r = run(root, "--verify-parent", str(parent))
+    assert r.returncode == 1 and "does not exist in the parent" in r.stderr
+
+
+def test_malformed_lock_shapes_exit_2(tmp_path):
+    for bad in (
+        {"version": 1, "parent": "p", "commit": "c", "files": "nope"},
+        {"version": 1, "parent": 3, "commit": "c", "files": []},
+        {"version": 1, "parent": "p", "commit": "c", "files": [{"path": "../x", "parent_path": "x", "kind": "seeded", "hash": "h"}]},
+        {"version": 1, "parent": "p", "commit": "c", "files": [{"path": "/etc/x", "parent_path": "x", "kind": "seeded", "hash": "h"}]},
+    ):
+        (tmp_path / ".scaffold.lock").write_text(json.dumps(bad))
+        assert run(tmp_path).returncode == 2, bad
 
 
 def test_verify_parent_catches_a_forged_lock_hash(tmp_path):
@@ -117,8 +179,7 @@ def test_verify_parent_catches_a_forged_lock_hash(tmp_path):
     child.mkdir()
     root = make_child(child, edited + sl.marker_line(PARENT, SHA) + "\n", lock_hash=sl.digest(edited))
     assert run(root).returncode == 0
-    parent = tmp_path / "parent"
-    (parent / "agents").mkdir(parents=True)
-    (parent / "agents" / "x.md").write_text(PARENT_TEXT, encoding="utf-8")
+    parent = git_parent(tmp_path)
+    pin_to_head(root, parent)
     r = run(root, "--verify-parent", str(parent))
     assert r.returncode == 1 and "does not match" in r.stderr

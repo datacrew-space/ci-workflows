@@ -108,3 +108,12 @@ primary address, not to the noreply identity the commits were made with.
 The guards check new commits. A repository that is still private needs the whole history checked before
 it is opened: use the [`go-public` skill](../skills/go-public/SKILL.md) and its reusable workflow
 `.github/workflows/go-public.yml`.
+
+## scaffold-lock
+
+Checks a child repository's `.scaffold.lock` (ADR 0001): the text above the marker line of each
+`build-layered` file must equal the parent's file at the pinned commit. Only files listed in the lock
+are checked, and a repository without a lock passes. Add it with `repo:` pointing at this repository,
+and run the same check in CI with `--verify-parent <checkout of the parent at the pinned commit>`,
+which recomputes the hashes instead of trusting the lock. `--verify-parent` exits 2 if the directory
+is not a git checkout.

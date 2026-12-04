@@ -73,10 +73,19 @@ def load_lock(path: Path) -> dict:
     for key in ("parent", "commit", "files"):
         if key not in lock:
             raise ConfigError(f"{path}: missing '{key}'")
+    for key in ("parent", "commit"):
+        if not isinstance(lock[key], str) or not lock[key]:
+            raise ConfigError(f"{path}: '{key}' must be a non-empty string")
+    if not isinstance(lock["files"], list):
+        raise ConfigError(f"{path}: 'files' must be a list")
     for n, entry in enumerate(lock["files"]):
         for key in ("path", "parent_path", "kind", "hash"):
-            if not isinstance(entry, dict) or key not in entry:
-                raise ConfigError(f"{path}: files[{n}] is missing '{key}'")
+            if not isinstance(entry, dict) or not isinstance(entry.get(key), str):
+                raise ConfigError(f"{path}: files[{n}] needs a string '{key}'")
+        for key in ("path", "parent_path"):
+            parts = Path(entry[key]).parts
+            if Path(entry[key]).is_absolute() or ".." in parts or entry[key].startswith(("/", "\\")):
+                raise ConfigError(f"{path}: files[{n}].{key} must be a relative path inside the repository")
     return lock
 
 
@@ -96,7 +105,12 @@ def check(root: Path, lock_path: Path, parent_dir: Path | None) -> list[str]:
     findings: list[str] = []
     if parent_dir is not None:
         head = parent_head(parent_dir)
-        if head is not None and not head.startswith(lock["commit"]) and not lock["commit"].startswith(head):
+        if head is None:
+            raise ConfigError(
+                f"--verify-parent: cannot read the commit of {parent_dir}. It must be a git checkout of "
+                f"{lock['parent']} at {lock['commit'][:12]}, and git must be on PATH."
+            )
+        if not head.startswith(lock["commit"]) and not lock["commit"].startswith(head):
             findings.append(
                 f"--verify-parent: {parent_dir} is at {head[:12]}, but the lock pins {lock['commit'][:12]}"
             )
