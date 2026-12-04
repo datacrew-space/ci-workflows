@@ -5,6 +5,9 @@ name: Select runner (reusable)
 # passes the `runs-on` output to its own jobs (`fromJSON(needs.runner.outputs.runs-on)`) and to the shared
 # workflows' `runs-on` input. The decision is scripts/select_runner.py (tests/test_select_runner.py).
 #
+# The values for `trusted-runs-on` and `trusted-actors` may come from a `runners:` block in the caller's
+# config.yaml instead of from inputs; an input that is set wins. See docs/select-runner.md.
+#
 # A workflow sees which account acted, not which token it used. In a PUBLIC repository a pull request can
 # edit the caller file and so this check: it does not replace keeping self-hosted runners off public
 # repositories. See docs/select-runner.md.
@@ -16,11 +19,11 @@ on:
   workflow_call:
     inputs:
       trusted-runs-on:
-        description: 'JSON `runs-on` value for self-hosted runs: a string or a non-empty list of strings. Empty means always hosted'
+        description: 'JSON `runs-on` value for self-hosted runs: a string or a non-empty list of strings. Empty means the config.yaml value, and always hosted when that has none'
         type: string
         default: ''
       trusted-actors:
-        description: JSON array of GitHub logins allowed to use self-hosted runners (case-insensitive)
+        description: JSON array of GitHub logins allowed to use self-hosted runners (case-insensitive). `[]` means the config.yaml value
         type: string
         default: '[]'
       tooling-ref:
@@ -52,6 +55,18 @@ jobs:
           sparse-checkout: scripts/select_runner.py
           persist-credentials: false
 
+      # The caller's config.yaml, read from the BASE commit of a pull request (the pushed commit
+      # otherwise), so a pull request cannot edit the file that decides whether it gets a runner.
+      - name: Checkout config.yaml from the caller (base commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: caller-config
+          sparse-checkout: config.yaml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Pick the runner
         id: pick
         env:
@@ -64,5 +79,6 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           TRUSTED_RUNS_ON: ${{ inputs.trusted-runs-on }}
           TRUSTED_ACTORS: ${{ inputs.trusted-actors }}
+          CONFIG_FILE: caller-config/config.yaml
         shell: bash
         run: python3 -I ci-tooling/scripts/select_runner.py

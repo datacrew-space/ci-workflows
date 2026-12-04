@@ -4,7 +4,18 @@ The decision is `decide` (tested in tests/test_select_runner.py); the workflow o
 arrive through the environment, never through interpolation into a shell:
 
     EVENT_NAME, ACTOR, TRIGGERING_ACTOR, REPO_VISIBILITY, REPO, PR_AUTHOR, PR_HEAD_REPO,
-    TRUSTED_RUNS_ON (a JSON string, or a non-empty JSON list of strings), TRUSTED_ACTORS (a JSON list)
+    TRUSTED_RUNS_ON (a JSON string, or a non-empty JSON list of strings), TRUSTED_ACTORS (a JSON list),
+    CONFIG_FILE (optional: path to the caller's config.yaml, read from the base commit)
+
+`TRUSTED_RUNS_ON` and `TRUSTED_ACTORS` win when the caller sets them. When one is empty, the same value is
+taken from the `runners:` block of CONFIG_FILE:
+
+    runners:
+      self-hosted: [self-hosted, linux]     # or a single label
+      trusted-actors: [octocat, hubot]   # or a "- login" block list
+
+Other top-level keys in the file are ignored. A file that does not fit this shape gives no values, so the
+answer is hosted. The parser is deliberately small: it accepts only this shape, and needs no YAML library.
 
 Self-hosted is chosen only when ALL hold:
 
@@ -57,6 +68,95 @@ def _parse_trusted(raw: str) -> frozenset[str]:
     return frozenset(i.strip().casefold() for i in value if i.strip())
 
 
+def _scalar(text: str) -> str | None:
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1]
+    elif text[:1] in "\"'" or any(c in text for c in "[]{}#&*!|>%@`"):
+        return None
+    return text if text and "," not in text else None
+
+
+def _items(value: str, block: list[str]) -> list[str] | str | None:
+    """A flow list, a single scalar, or a block list, or None when it does not fit."""
+    value = value.strip()
+    if value.startswith("["):
+        if not value.endswith("]"):
+            return None
+        inner = value[1:-1].strip()
+        parts = [p for p in inner.split(",")] if inner else []
+        items = [_scalar(p) for p in parts]
+        return None if any(i is None for i in items) else [i for i in items if i is not None]
+    if value:
+        return _scalar(value) if not block else None
+    items = []
+    for line in block:
+        stripped = line.strip()
+        if not stripped.startswith("- "):
+            return None
+        item = _scalar(stripped[2:])
+        if item is None:
+            return None
+        items.append(item)
+    return items
+
+
+def parse_config(text: str) -> dict[str, str]:
+    """`{"TRUSTED_RUNS_ON": json, "TRUSTED_ACTORS": json}` from a config.yaml, or {} when unusable.
+
+    Reads only the `runners:` block (two-space indent, `self-hosted` and `trusted-actors`). Tabs,
+    a repeated `runners:` key, a repeated or unknown key inside it, or any other shape give {}.
+    """
+    lines = [raw.split(" #")[0].rstrip() if not raw.lstrip().startswith("#") else "" for raw in text.splitlines()]
+    if any("	" in raw for raw in lines):
+        return {}
+    starts = [i for i, raw in enumerate(lines) if raw == "runners:"]
+    if len(starts) != 1:
+        return {}
+    body: list[str] = []
+    for raw in lines[starts[0] + 1 :]:
+        if not raw:
+            continue
+        if not raw.startswith(" "):
+            break
+        body.append(raw)
+    entries: dict[str, tuple[str, list[str]]] = {}
+    current: str | None = None
+    for raw in body:
+        if raw.startswith("  ") and not raw.startswith("   ") and ":" in raw:
+            key, _, value = raw.strip().partition(":")
+            if key in entries or key not in ("self-hosted", "trusted-actors"):
+                return {}
+            entries[key] = (value, [])
+            current = key
+        elif current is not None and raw.startswith("    "):
+            entries[current][1].append(raw)
+        else:
+            return {}
+    out: dict[str, str] = {}
+    for key, (value, block) in entries.items():
+        parsed = _items(value, block)
+        if parsed is None:
+            return {}
+        if key == "self-hosted":
+            out["TRUSTED_RUNS_ON"] = json.dumps(parsed)
+        elif isinstance(parsed, list):
+            out["TRUSTED_ACTORS"] = json.dumps(parsed)
+        else:
+            return {}
+    return out
+
+
+def _config_values(path: str) -> dict[str, str]:
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return parse_config(handle.read())
+    except (OSError, UnicodeDecodeError):
+        return {}
+
+
 def decide(
     *,
     event_name: str,
@@ -93,6 +193,10 @@ def decide(
 
 def main() -> int:
     env = os.environ.get
+    from_file = _config_values(env("CONFIG_FILE", ""))
+    runs_on = env("TRUSTED_RUNS_ON", "").strip() or from_file.get("TRUSTED_RUNS_ON", "")
+    actors_in = env("TRUSTED_ACTORS", "").strip()
+    actors = actors_in if actors_in not in ("", "[]") else from_file.get("TRUSTED_ACTORS", "[]")
     answer, reason = decide(
         event_name=env("EVENT_NAME", ""),
         actor=env("ACTOR", ""),
@@ -101,8 +205,8 @@ def main() -> int:
         repo=env("REPO", ""),
         pr_author=env("PR_AUTHOR", ""),
         pr_head_repo=env("PR_HEAD_REPO", ""),
-        trusted_runs_on=env("TRUSTED_RUNS_ON", ""),
-        trusted_actors=env("TRUSTED_ACTORS", "[]"),
+        trusted_runs_on=runs_on,
+        trusted_actors=actors,
     )
     line = f"runs-on={answer}\n"
     target = env("GITHUB_OUTPUT")
