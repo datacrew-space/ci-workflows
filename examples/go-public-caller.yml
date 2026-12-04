@@ -1,0 +1,43 @@
+# Caller for the go-public workflow. Copy it into the repository that is about to become public.
+# It runs only when started by hand. A run with `flip` unchecked is a dry run: every check runs and
+# nothing changes. Replace REVIEWED_SHA below, twice, with the same reviewed commit SHA of
+# datacrew-space/ci-workflows: never a branch name, because the scripts it runs decide what goes public.
+#
+# Before the first run (OWNER): repository secret PRIVATE_TERMS (the denylist); an environment named
+# `go-public` with yourself as required reviewer and an ENVIRONMENT secret GO_PUBLIC_TOKEN (an admin
+# token for this repository only), which GitHub releases only after you approve the flip; optionally a
+# repository secret GO_PUBLIC_READ_TOKEN (read-only, can read settings, environments and issues). See
+# skills/go-public/SKILL.md.
+name: Go public
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type this repository's owner/name to confirm.
+        required: true
+      flip:
+        description: Make the repository public when every check passes (leave off for a dry run).
+        type: boolean
+        default: false
+      runs-on:
+        description: 'JSON runner label. A private repository on a billing-blocked account needs a self-hosted runner, for example ["self-hosted"].'
+        default: '"ubuntu-latest"'
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  go-public:
+    uses: datacrew-space/ci-workflows/.github/workflows/go-public.yml@REVIEWED_SHA
+    with:
+      tooling-ref: REVIEWED_SHA
+      confirm: ${{ inputs.confirm }}
+      flip: ${{ inputs.flip }}
+      runs-on: ${{ inputs.runs-on }}
+      # gated-url: https://example.com/packages/private/your-package/
+    secrets:
+      PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+      GO_PUBLIC_READ_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN }}
