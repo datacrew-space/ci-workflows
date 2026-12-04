@@ -52,3 +52,13 @@
   pass_filenames: false
   always_run: true
   stages: [pre-commit]
+# Scaffold lock (ADR 0001). Checks only files listed in the child's .scaffold.lock; a repository
+# without one passes. Needs only Python. CI adds --verify-parent against the pinned parent commit.
+- id: scaffold-lock
+  name: scaffold-lock (parent-owned text)
+  entry: scripts/run-python.sh scripts/scaffold_lock.py check
+  language: script
+  minimum_pre_commit_version: 3.2.0
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

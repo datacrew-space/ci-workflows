@@ -223,7 +223,7 @@ def test_exported_hooks():
     hooks = {h["id"]: h for h in yaml.safe_load((ROOT / ".pre-commit-hooks.yaml").read_text())}
     assert set(hooks) == {
         "private-terms", "private-terms-message", "commit-identity",
-        "docs-internal-refs", "docs-private-links", "docs-python-imports", "gitattributes-lf",
+        "docs-internal-refs", "docs-private-links", "docs-python-imports", "gitattributes-lf", "scaffold-lock",
     }
     assert {h["language"] for h in hooks.values()} == {"script"}
     assert hooks["private-terms"]["entry"] == "scripts/check-private-terms.sh --staged"

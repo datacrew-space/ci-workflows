@@ -110,3 +110,24 @@ amends this ADR with a dated addendum.
 - A child cannot take a parent change without moving its pin, so every child has a visible
   version of the parent.
 - Migration is real work per repository, and the first drift report will show how much.
+
+## Addendum (2026-12-04)
+
+Decided while building the lock check (the first pilot slice).
+
+- **Lock format.** `.scaffold.lock` is JSON (the standard library reads and writes it; `tomllib`
+  only reads TOML): `version`, `parent`, `commit`, and `files`, each with `path`, `parent_path`,
+  `kind` and `hash`. The check covers `build-layered` files; other kinds are recorded, not checked.
+- **Marker.** One HTML comment line: `<!-- scaffold-lock: parent=<owner/repo> commit=<sha>; ... -->`.
+  It contains no three-dash run, because frontmatter readers split on that. A layered file must
+  contain it; an empty addendum is valid. Its commit must equal the lock's.
+- **Normalisation.** Both sides are hashed with LF endings and exactly one trailing newline, so a
+  Windows checkout does not fail falsely.
+- **Frontmatter belongs to the parent.** It sits above the marker, so a child cannot override
+  `model:` or another field locally. Known limitation: a child that needs a different value must
+  `promote` it or leave the lock. A per-child frontmatter override is not designed yet.
+- **Two checks.** The offline hook trusts the hash stored in the lock, so a child can edit the
+  hash. The gate is the same check run in CI with `--verify-parent`, which recomputes the hash from
+  the parent's file at the pinned commit. Wiring that CI step into a child is part of migrating it.
+- **Report-before-block still holds.** The hook checks only files listed in a lock, and no child
+  has one until it is migrated, so shipping it before the drift report blocks nothing.
