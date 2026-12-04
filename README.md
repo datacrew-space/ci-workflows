@@ -16,6 +16,8 @@ And four **docs hooks** for repositories that publish documentation: internal re
 private trackers, Python samples whose imports don't resolve, and a missing LF `.gitattributes`
 ([docs/docs-hooks.md](docs/docs-hooks.md)).
 
+A generated **primitives index** (`.agents/primitives.json`) lists what a child can inherit ([docs/primitives.md](docs/primitives.md)).
+
 A pull request gets an independent review from a reviewer agent. If the reviewer asks for changes,
 a responder agent may push small fixes to the PR branch, and the PR is reviewed once more. The loop
 ends **green** (ready to merge) or **red** with a `needs-human` label. See the header of
