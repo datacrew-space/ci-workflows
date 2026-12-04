@@ -62,5 +62,5 @@ The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` at the repo root, and `docs/adr/` (not created yet). See
+Single-context: `GLOSSARY.md` at the repo root, and `docs/adr/`. See
 `docs/agents/domain.md`.
