@@ -18,12 +18,56 @@ Anything else, including malformed JSON or a missing value, gives `"ubuntu-lates
 case-insensitively. A re-run by someone else changes `triggering_actor`, so an outsider re-running a
 trusted run is hosted.
 
+## Set it in config.yaml
+
+Instead of passing inputs in the workflow file, put the same two values in your repository's
+`config.yaml`:
+
+```yaml
+runners:
+  self-hosted: [self-hosted, linux]          # a label, or a list of labels
+  trusted-actors: [octocat, hubot]  # or a block list, one "- login" per line
+```
+
+- An input you do set (`trusted-runs-on`, or `trusted-actors` other than `[]`) wins over the file.
+- Other keys in `config.yaml` are ignored, so it can hold anything else your repository keeps there.
+- The file is read from the **base commit** of a pull request, and from the pushed commit for other
+  events. A pull request cannot edit its own entry.
+- Only this shape is read. A tab, a repeated key, an unknown key under `runners:` or a value that is
+  not a plain list or label gives no values from the file, so the answer is hosted. Check the log line:
+  it names the first failed condition, such as `no-valid-self-hosted-label`.
+- No file, or no `runners:` block, changes nothing: hosted unless you pass inputs.
+
+### One runner per person
+
+When each person has their own machine, map each login to its own label instead. The work of each
+person then runs on their runner, never on someone else's:
+
+```yaml
+local-runners:
+  octocat: [self-hosted, linux]
+  hubot: [self-hosted, linux, hubot-box]   # hubot registers a runner with this extra label
+```
+
+- Self-hosted is chosen under the same rules as above (private repository, allowed event, actor and
+  triggering actor listed). The label is the **owner's**: the pull request author for a
+  `pull_request` event, the actor otherwise. If `hubot` re-runs a pull request by `octocat`, it runs
+  on `octocat`'s label.
+- Logins compare case-insensitively. A repeated login, a name that is not a GitHub login, a tab, an
+  empty or unusable label, or a repeated `local-runners:` block gives no values: hosted.
+- When `local-runners:` is present and the `trusted-actors` input is `[]`, this form is used and
+  the `trusted-runs-on` input and the `runners:` block are ignored. A `trusted-actors` input that is set
+  turns it off and the flat form above applies.
+- To add a person: they add their own line, and register a runner for the repository that carries the
+  label they chose. Registering the runner happens in GitHub, outside this file. Give each person's
+  label something only their runner has, or one person's jobs can land on another's machine.
+
 ## Interface
 
 | Input | Default | Meaning |
 |---|---|---|
-| `trusted-runs-on` | `''` | JSON `runs-on` for self-hosted runs, for example `'["self-hosted","linux"]'`. Empty means always hosted |
-| `trusted-actors` | `'[]'` | JSON array of logins, for example `'["trusted-user"]'` |
+| `trusted-runs-on` | `''` | JSON `runs-on` for self-hosted runs, for example `'["self-hosted","linux"]'`. Empty means the `config.yaml` value, else always hosted |
+| `trusted-actors` | `'[]'` | JSON array of logins, for example `'["trusted-user"]'`. `[]` means the `config.yaml` value |
 | `tooling-ref` | `main` | Commit SHA of this repository to take `scripts/select_runner.py` from |
 
 Output `runs-on`: a JSON string or list, `"ubuntu-latest"` by default. Use it as

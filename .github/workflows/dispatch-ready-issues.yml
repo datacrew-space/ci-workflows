@@ -398,7 +398,7 @@ jobs:
       - name: Run the implementer agent
         id: implement-agent
         continue-on-error: true
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
           MCP_TOKEN: ${{ secrets.MCP_TOKEN || env.MCP_TOKEN }}

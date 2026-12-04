@@ -462,9 +462,9 @@ jobs:
       - name: Run code-reviewer agent
         id: claude-review
         continue-on-error: true
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
@@ -636,6 +636,7 @@ jobs:
           if [ -n "$REPORT_URL" ]; then
             printf '\n\n---\nReview files (kept 14 days): %s\n' "$REPORT_URL" >> "$review"
           fi
+          echo "finding tags: $(bash "$TOOLING/scripts/count-finding-tags.sh" "$review")" >> "$GITHUB_STEP_SUMMARY"
           gh pr review "$PR_NUMBER" --repo "$REPO" --comment --body-file "$review" > /dev/null
 
   # Round 1 only: the workflow counts rounds (verdict-to-status.sh), so `changes-requested` here
@@ -804,9 +805,9 @@ jobs:
       - name: Run review-responder agent
         id: respond-agent
         continue-on-error: true
-        uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
