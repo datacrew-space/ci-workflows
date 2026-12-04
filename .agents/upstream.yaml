@@ -1,0 +1,6 @@
+# Where to look before you build or name something. Read by the find-upstream skill (agent-baseline).
+# This repo is the root of the chain: nothing upstream of it.
+repo: datacrew-space/ci-workflows
+upstream: []
+downstream:
+  - datacrew-space/app-baseline
