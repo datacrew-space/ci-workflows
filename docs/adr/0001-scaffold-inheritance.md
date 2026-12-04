@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A child repository inherits from its parent through a scaffold lock
