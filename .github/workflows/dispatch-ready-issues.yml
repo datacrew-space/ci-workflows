@@ -400,6 +400,7 @@ jobs:
         continue-on-error: true
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
+          CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
           MCP_TOKEN: ${{ secrets.MCP_TOKEN || env.MCP_TOKEN }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN || env.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -411,7 +412,7 @@ jobs:
           # --permission-mode default: anything not on the list is denied (the action's default, `auto`,
           # lets a classifier approve calls outside it).
           claude_args: >-
-            --permission-mode default ${{ steps.config.outputs.args }}
+            --model sonnet --advisor opus --permission-mode default ${{ steps.config.outputs.args }}
             --allowedTools "${{ steps.config.outputs.tools }}"
             --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Edit(/${{ github.workspace }}/.claude/**),Write(/${{ github.workspace }}/.claude/**),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
