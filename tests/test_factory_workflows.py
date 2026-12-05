@@ -640,6 +640,7 @@ def _committing_agents() -> list[tuple[str, str, str]]:
 def test_the_agents_that_commit_are_the_implementer_and_the_responder():
     assert _committing_agents() == [
         ("claude-code-review.yml", "respond", "respond-agent"),
+        ("claude-code-review.yml", "respond", "respond-agent-fallback"),
         ("dispatch-ready-issues.yml", "implement", "implement-agent"),
     ]
 
