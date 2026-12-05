@@ -16,7 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / "configs" / "claude" / "hooks"
-GATE = HOOKS / "inheritance_gate.py"
+GATE = HOOKS / "inheritance_gate.py"  # replaced by the installed copy, see installed_gate
 DIGEST = HOOKS / "session_digest.py"
 BOOTSTRAP = ROOT / "scripts" / "bootstrap_claude_settings.py"
 BASE = json.loads((ROOT / "configs" / "claude" / "settings.base.json").read_text(encoding="utf-8"))
@@ -27,6 +27,20 @@ import scaffold_lock  # noqa: E402
 
 PARENT_TEXT = "# Reviewer\n\nBe independent.\n"
 ADDENDUM = "\nLocal rule: also check the changelog.\n"
+
+
+@pytest.fixture(autouse=True, scope="module")
+def installed_gate(tmp_path_factory):
+    """Run the gate the way users do: the copy the bootstrap installs, not the file in this checkout."""
+    global GATE
+    source, cfg = GATE, tmp_path_factory.mktemp("claude")
+    done = subprocess.run(
+        [sys.executable, str(BOOTSTRAP), "--claude-dir", str(cfg), "--apply"], capture_output=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    GATE = cfg / "hooks" / "inheritance_gate.py"
+    yield GATE
+    GATE = source
 
 
 def run_hook(script: Path, stdin: str | bytes, cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -237,6 +251,9 @@ def test_bootstrap_installs_the_hooks_and_is_idempotent(tmp_path):
     assert first.returncode == 0, first.stderr
     for name in ("session_digest.py", "inheritance_gate.py"):
         assert (tmp_path / "hooks" / name).read_bytes() == (HOOKS / name).read_bytes()
+    assert (tmp_path / "hooks" / "scaffold_lock.py").read_bytes() == (
+        ROOT / "scripts" / "scaffold_lock.py"
+    ).read_bytes()
     settings = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert settings["hooks"]["PreToolUse"] == BASE["hooks"]["PreToolUse"]
     assert settings["hooks"]["SessionStart"] == BASE["hooks"]["SessionStart"]
@@ -261,3 +278,23 @@ def test_installed_hook_commands_run_under_bash_and_stay_silent_on_empty_input(t
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout == b""
+
+
+def test_installed_gate_asks_in_a_child_that_has_no_scaffold_lock_script(tmp_path):
+    """The gate runs from <claude-dir>/hooks, not from this checkout, and the child ships no scaffold_lock.py."""
+    cfg = tmp_path / "cfg"
+    done = subprocess.run(
+        [sys.executable, str(BOOTSTRAP), "--claude-dir", str(cfg), "--apply"], capture_output=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    repo = make_child(tmp_path)
+    assert not (repo / "scripts").exists()
+    target = repo / "agents" / "x.md"
+    installed = cfg / "hooks" / "inheritance_gate.py"
+    out = decision(
+        run_hook(installed, pre_tool("Edit", file_path=str(target), old_string="independent", new_string="lax"))
+    )
+    assert out["permissionDecision"] == "ask"
+    assert_silent(
+        run_hook(installed, pre_tool("Edit", file_path=str(target), old_string="changelog", new_string="docs"))
+    )

@@ -13,7 +13,8 @@ Reads the hook JSON on stdin and does one of three things:
 
 Only the locked-text gate can ever stop an edit, and even it only asks. The lock logic is not copied
 here: `scripts/scaffold_lock.py` is imported by path, from the repository being edited, else from the
-checkout this file was installed from.
+file of the same name that `bootstrap_claude_settings.py` installs next to this hook. With neither,
+the gate does nothing.
 """
 
 from __future__ import annotations
@@ -45,7 +46,8 @@ def existing_ancestor(path: Path) -> Path:
 
 
 def load_scaffold_lock(repo_root: Path):
-    candidates = [repo_root / LOCK_MODULE, Path(__file__).resolve().parents[3] / LOCK_MODULE]
+    # The edited repository's own copy first, else the copy the installer put beside this hook.
+    candidates = [repo_root / LOCK_MODULE, Path(__file__).resolve().parent / LOCK_MODULE.name]
     for candidate in candidates:
         if candidate.is_file():
             spec = importlib.util.spec_from_file_location("scaffold_lock", candidate)

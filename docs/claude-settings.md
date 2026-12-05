@@ -22,7 +22,8 @@
     file listed in the repository's `.scaffold.lock`, it asks you to confirm an edit that changes the text above
     the scaffold-lock marker (the parent's text), and names the two ways out: move the change below the marker
     (an addendum, for this repo and its children) or promote it to the parent (every child). It reads
-    `scripts/scaffold_lock.py` from the repository being edited, else from the checkout it was installed from.
+    `scripts/scaffold_lock.py` from the repository being edited, else the copy of that file the installer puts
+    beside the hook in `<claude-dir>/hooks/`.
     This is the only place a hook can stop an edit, and it only asks. Every other case, and any error inside
     the hook, exits 0 with no output.
 

@@ -14,7 +14,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "bootstrap_claude_settings.py"
 BASE = json.loads((ROOT / "configs" / "claude" / "settings.base.json").read_text(encoding="utf-8"))
-HOOK_FILES = ("compact-instructions.md", "after-compact.md", "session_digest.py", "inheritance_gate.py")
+HOOK_FILES = (
+    "compact-instructions.md",
+    "after-compact.md",
+    "session_digest.py",
+    "inheritance_gate.py",
+    "scaffold_lock.py",
+)
 
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -74,7 +80,8 @@ def test_apply_adds_base_keeps_unrelated_and_leaves_backup(tmp_path):
     found = backups(tmp_path)
     assert len(found) == 1 and found[0].read_bytes() == before
     for name in HOOK_FILES:
-        assert (tmp_path / "hooks" / name).read_bytes() == (ROOT / "configs" / "claude" / "hooks" / name).read_bytes()
+        src = ROOT / "scripts" / name if name == "scaffold_lock.py" else ROOT / "configs" / "claude" / "hooks" / name
+        assert (tmp_path / "hooks" / name).read_bytes() == src.read_bytes()
 
 
 def test_second_apply_reports_no_changes_and_writes_no_backup(tmp_path):
