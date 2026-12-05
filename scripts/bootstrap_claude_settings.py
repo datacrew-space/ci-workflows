@@ -12,7 +12,7 @@ Standard library only, so it runs on a machine with nothing else installed.
   - keys the fragments do not name are never touched
   - a scalar or list the user already has with a different value is kept and reported;
     `--force` takes the fragment's value. Under `hooks`, a group of the user's counts as the shared
-    one when it has the same `matcher` and prints the same `hooks/<file>.md`; a differing one is a
+    one when it has the same `matcher` and names the same `hooks/<file>` (.md or .py); a differing one is a
     conflict (kept, or replaced in place by `--force`). Other groups are never touched, and a group
     the user lacks is appended.
   - a symlinked settings file is written through to its target; line endings and file mode are kept
@@ -67,7 +67,7 @@ def default_claude_dir(environ=os.environ) -> Path:
     return Path(configured).expanduser() if configured else Path("~/.claude").expanduser()
 
 
-_HOOK_FILE = re.compile(r"hooks/([\w.-]+\.md)")
+_HOOK_FILE = re.compile(r"hooks/([\w.-]+\.(?:md|py))")
 
 
 def _hook_files(group) -> set[str]:

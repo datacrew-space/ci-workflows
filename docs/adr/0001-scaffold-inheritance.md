@@ -150,3 +150,19 @@ before it writes new code.
   `configs/claude/settings.base.json` and `scripts/bootstrap_claude_settings.py`, or is seeded into
   each child is decided in the hooks slice. Either way it reuses that installer and does not add a
   second one.
+
+## Addendum (2026-12-04, inheritance hooks)
+
+Settles the open question in the find-upstream addendum: where the hooks run from.
+
+- **User level, through the existing installer.** The SessionStart digest and the PreToolUse gate
+  ship in `configs/claude/settings.base.json` with their scripts in `configs/claude/hooks/`, and
+  `scripts/bootstrap_claude_settings.py` installs them like the compaction hooks. There is no second
+  installer and nothing is seeded into each child.
+- **The locked-text gate is the only blocking behaviour.** A write or edit that changes the text above
+  a scaffold-lock marker in a file listed in `.scaffold.lock` returns `permissionDecision: "ask"`,
+  worded like the commit check: move the change below the marker (an addendum, for the repo and its
+  children) or promote it to the parent (every child). It asks and never denies.
+- **Everything else is advisory and offline.** The new-file note and the session digest only add
+  context. Any error, a missing lock, a missing `scripts/find_upstream.py` or malformed input makes a
+  hook exit 0 with no output, so no hook can break a session or an edit.

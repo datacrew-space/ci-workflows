@@ -5,7 +5,11 @@
       { "hooks": [ { "type": "command", "shell": "bash", "command": "cat \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/compact-instructions.md\"" } ] }
     ],
     "SessionStart": [
-      { "matcher": "compact", "hooks": [ { "type": "command", "shell": "bash", "command": "cat \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/after-compact.md\"" } ] }
+      { "matcher": "compact", "hooks": [ { "type": "command", "shell": "bash", "command": "cat \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/after-compact.md\"" } ] },
+      { "matcher": "startup|resume|clear|compact", "hooks": [ { "type": "command", "shell": "bash", "timeout": 10, "command": "py=$(command -v python3 || command -v python) || exit 0; exec \"$py\" -I \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/session_digest.py\"" } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Write|Edit", "hooks": [ { "type": "command", "shell": "bash", "timeout": 10, "command": "py=$(command -v python3 || command -v python) || exit 0; exec \"$py\" -I \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/inheritance_gate.py\"" } ] }
     ]
   }
 }
