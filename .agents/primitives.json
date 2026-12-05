@@ -1,0 +1,467 @@
+{
+  "items": [
+    {
+      "kind": "agent",
+      "name": "code-review-architect",
+      "path": "agents/code-review-architect.md",
+      "summary": "Independent, on-demand code reviewer for pull requests and branches.",
+      "use": "layered: parent text is the base, the child adds an addendum"
+    },
+    {
+      "kind": "agent",
+      "name": "code-reviewer",
+      "path": ".agents/agents/code-reviewer.md",
+      "summary": "Independent reviewer for pull requests in this repository.",
+      "use": "layered: parent text is the base, the child adds an addendum"
+    },
+    {
+      "kind": "agent",
+      "name": "review-responder",
+      "path": ".agents/agents/review-responder.md",
+      "summary": "Acts on the review a pull request has received.",
+      "use": "layered: parent text is the base, the child adds an addendum"
+    },
+    {
+      "kind": "hook",
+      "name": "commit-identity",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "commit-identity",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: commit-identity}]"
+    },
+    {
+      "kind": "hook",
+      "name": "docs-internal-refs",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "docs-internal-refs (public docs)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: docs-internal-refs}]"
+    },
+    {
+      "kind": "hook",
+      "name": "docs-private-links",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "docs-private-links (public docs)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: docs-private-links}]"
+    },
+    {
+      "kind": "hook",
+      "name": "docs-python-imports",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "docs-python-imports (doc samples)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: docs-python-imports}]"
+    },
+    {
+      "kind": "hook",
+      "name": "gitattributes-lf",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "gitattributes-lf",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: gitattributes-lf}]"
+    },
+    {
+      "kind": "hook",
+      "name": "private-terms",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "private-terms (staged changes)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: private-terms}]"
+    },
+    {
+      "kind": "hook",
+      "name": "private-terms-message",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "private-terms (commit message)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: private-terms-message}]"
+    },
+    {
+      "kind": "hook",
+      "name": "scaffold-lock",
+      "path": ".pre-commit-hooks.yaml",
+      "summary": "scaffold-lock (parent-owned text)",
+      "use": "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{id: scaffold-lock}]"
+    },
+    {
+      "kind": "script",
+      "name": "add-ticket-docs.sh",
+      "path": "scripts/add-ticket-docs.sh",
+      "summary": "Add the ticket guides and the AGENTS.md \"Agent skills\" block to a repository.",
+      "use": "run scripts/add-ticket-docs.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "auto_merge.py",
+      "path": "scripts/auto_merge.py",
+      "summary": "Reconcile GitHub auto-merge on one pull request with its label and state.",
+      "use": "run scripts/auto_merge.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "bootstrap_claude_settings.py",
+      "path": "scripts/bootstrap_claude_settings.py",
+      "summary": "Merge the shared Claude Code settings fragment into a user's Claude settings file.",
+      "use": "run scripts/bootstrap_claude_settings.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "build_primitives.py",
+      "path": "scripts/build_primitives.py",
+      "summary": "Generate `.agents/primitives.json`, the index of a parent repository's reusable primitives.",
+      "use": "run scripts/build_primitives.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check-ci-setup.sh",
+      "path": "scripts/check-ci-setup.sh",
+      "summary": "Read-only check of one repository's review-loop setup.",
+      "use": "run scripts/check-ci-setup.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check-commit-identity.sh",
+      "path": "scripts/check-commit-identity.sh",
+      "summary": "Refuses a commit whose author, committer or Co-authored-by email is not an allowed address.",
+      "use": "run scripts/check-commit-identity.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check-private-terms.sh",
+      "path": "scripts/check-private-terms.sh",
+      "summary": "Refuses text that matches a private-terms denylist: names of private repositories, internal hostnames, account names, local path patterns, personal email domains.",
+      "use": "run scripts/check-private-terms.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_docs_internal_refs.py",
+      "path": "scripts/check_docs_internal_refs.py",
+      "summary": "Refuse internal references in public documentation sources.",
+      "use": "run scripts/check_docs_internal_refs.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_docs_private_links.py",
+      "path": "scripts/check_docs_private_links.py",
+      "summary": "Refuse links from public documentation to issue trackers its readers cannot open.",
+      "use": "run scripts/check_docs_private_links.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_docs_python_imports.py",
+      "path": "scripts/check_docs_python_imports.py",
+      "summary": "Check that the imports in documentation's Python samples resolve.",
+      "use": "run scripts/check_docs_python_imports.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_gitattributes.py",
+      "path": "scripts/check_gitattributes.py",
+      "summary": "Require a root .gitattributes that stores text with LF line endings.",
+      "use": "run scripts/check_gitattributes.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_public_readiness.py",
+      "path": "scripts/check_public_readiness.py",
+      "summary": "Readiness checks to run before a private repository becomes public.",
+      "use": "run scripts/check_public_readiness.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_required_green.py",
+      "path": "scripts/check_required_green.py",
+      "summary": "Decide whether a named check is green for a commit.",
+      "use": "run scripts/check_required_green.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "classify-claude-review.sh",
+      "path": "scripts/classify-claude-review.sh",
+      "summary": "Exit 0 and print the kind on stdout when the failure is a tooling failure; exit 1 for everything else (real review error, or no execution file).",
+      "use": "run scripts/classify-claude-review.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "count-finding-tags.sh",
+      "path": "scripts/count-finding-tags.sh",
+      "summary": "Prints \"mechanizable=N standards-gap=N judgment=N unnamed-check=N unrecognized=N\".",
+      "use": "run scripts/count-finding-tags.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "ensure-triage-labels.sh",
+      "path": "scripts/ensure-triage-labels.sh",
+      "summary": "Create the triage labels listed in triage-labels.md that the repository lacks, using `gh`.",
+      "use": "run scripts/ensure-triage-labels.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "fetch-agent-prompt.sh",
+      "path": "scripts/fetch-agent-prompt.sh",
+      "summary": "Copies an agent prompt file from the BASE branch (`origin/<base-branch>`) of <repo> to <dest>, so the instructions an agent follows are the ones already reviewed and merged, never the ones in the pull request under review.",
+      "use": "run scripts/fetch-agent-prompt.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "guard-commits.sh",
+      "path": "scripts/guard-commits.sh",
+      "summary": "Judges EVERY commit in <base>..<tip>, not only the net change, and exits non-zero on the first problem. protected-paths.sh (found next to this script) decides what a commit may touch.",
+      "use": "run scripts/guard-commits.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "implementer-protected-paths.sh",
+      "path": "scripts/implementer-protected-paths.sh",
+      "summary": "Reads changed paths separated by NUL and exits 1, naming each offender on stdout, when any of them is a file that grades the agent.",
+      "use": "run scripts/implementer-protected-paths.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "onboard-review-loop.sh",
+      "path": "scripts/onboard-review-loop.sh",
+      "summary": "A wizard walks a human through a manual procedure, step by step.",
+      "use": "run scripts/onboard-review-loop.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "promote-deploy.sh",
+      "path": "scripts/promote-deploy.sh",
+      "summary": "Usage (run inside a clone with full history; all input is environment):",
+      "use": "run scripts/promote-deploy.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "protected-paths.sh",
+      "path": "scripts/protected-paths.sh",
+      "summary": "Reads changed paths separated by NUL and exits 1, naming each offender on stdout, when any of them is NOT on the explicit allowlist below.",
+      "use": "run scripts/protected-paths.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "ready_when_green.py",
+      "path": "scripts/ready_when_green.py",
+      "summary": "Mark a draft PR ready for review once its author labelled it and `ci-ok` is green on its head.",
+      "use": "run scripts/ready_when_green.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "reject-closing-keywords.sh",
+      "path": "scripts/reject-closing-keywords.sh",
+      "summary": "Reads commit messages on stdin and exits 1, printing each offending line, when any line would close an issue or PR once the commit reaches the default branch: close/closes/closed, fix/fixes/fixed or resolve/resolves/resolved followed by a #N, an owner/repo#N reference or an issues/pull URL.",
+      "use": "run scripts/reject-closing-keywords.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "review-carry.sh",
+      "path": "scripts/review-carry.sh",
+      "summary": "Decides whether the review-verdict of an earlier commit of the PR can be carried to the new head because nothing but clean merges of the base branch came since.",
+      "use": "run scripts/review-carry.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "review-report.sh",
+      "path": "scripts/review-report.sh",
+      "summary": "Prints \"<state>|<label>|<ping>|<message>\": what the ci-review-orchestrator reports at the end of a review run.",
+      "use": "run scripts/review-report.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "review-skip.sh",
+      "path": "scripts/review-skip.sh",
+      "summary": "Decides whether the paid review can be skipped because this exact head SHA already has a finished verdict.",
+      "use": "run scripts/review-skip.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "run-python.sh",
+      "path": "scripts/run-python.sh",
+      "summary": "Runs a Python hook script with the caller's interpreter. pre-commit's `language: script` runs this file directly, and the docs hooks need the repository's own environment (docs-python-imports imports the documented package), not an isolated one.",
+      "use": "run scripts/run-python.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "sanitize-pr-text.sh",
+      "path": "scripts/sanitize-pr-text.sh",
+      "summary": "The agent's PR text is untrusted: it is written by a model that read a ticket, a repo and web search results.",
+      "use": "run scripts/sanitize-pr-text.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "scaffold_lock.py",
+      "path": "scripts/scaffold_lock.py",
+      "summary": "Check a child repository's scaffold lock (ADR 0001).",
+      "use": "run scripts/scaffold_lock.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "scan-history-secrets.sh",
+      "path": "scripts/scan-history-secrets.sh",
+      "summary": "Token shapes and private keys in every commit reachable from any ref, scanned one commit at a time so a hit names the commit.",
+      "use": "run scripts/scan-history-secrets.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "scan-secrets.sh",
+      "path": "scripts/scan-secrets.sh",
+      "summary": "Exits 1 when any input contains something token-shaped, 2 when an input cannot be read, 0 when everything is clean.",
+      "use": "run scripts/scan-secrets.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "select_dispatchable.py",
+      "path": "scripts/select_dispatchable.py",
+      "summary": "Pick the `ready-for-agent` issues the dispatcher may start now.",
+      "use": "run scripts/select_dispatchable.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "select_runner.py",
+      "path": "scripts/select_runner.py",
+      "summary": "Pick the runner for a run: the caller's self-hosted label only when every condition holds.",
+      "use": "run scripts/select_runner.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "verdict-to-status.sh",
+      "path": "scripts/verdict-to-status.sh",
+      "summary": "Prints \"<state>|<outcome>|<description>\".",
+      "use": "run scripts/verdict-to-status.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "verify-fix-bundle.sh",
+      "path": "scripts/verify-fix-bundle.sh",
+      "summary": "Turns a git bundle written by an agent job into a verified, push-ready ref, or refuses.",
+      "use": "run scripts/verify-fix-bundle.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "work_status.py",
+      "path": "scripts/work_status.py",
+      "summary": "Print one line per issue saying whether the work is done and what happens next.",
+      "use": "run scripts/work_status.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "skill",
+      "name": "configure-repo-ci",
+      "path": "skills/configure-repo-ci/SKILL.md",
+      "summary": "Set up or audit a repository's CI, CD and branch configuration with this repository's conventions (one `ci-ok` gate, pre-commit as the lint definition, per-role GitHub Apps, the review loop, public-repo guards).",
+      "use": "read the skill; its steps run from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "skill",
+      "name": "connect-secrets-manager",
+      "path": "skills/connect-secrets-manager/SKILL.md",
+      "summary": "Connect a GitHub repository to the secrets manager that holds its CI credentials, so the reusable workflows in this repository can fetch them.",
+      "use": "read the skill; its steps run from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "skill",
+      "name": "go-public",
+      "path": "skills/go-public/SKILL.md",
+      "summary": "Make a private datacrew-space repository public safely.",
+      "use": "read the skill; its steps run from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "skill",
+      "name": "set-up-ci-flows",
+      "path": "skills/set-up-ci-flows/SKILL.md",
+      "summary": "Take a repository from nothing to working CI agents (code reviewer, responder, orchestrator) and show how to enable the others (issue dispatcher, ready-when-green, @claude mention).",
+      "use": "read the skill; its steps run from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "skill",
+      "name": "set-up-tickets",
+      "path": "skills/set-up-tickets/SKILL.md",
+      "summary": "Give a repository ticket setup, meaning the five triage labels, the docs/agents guides (issue tracker, triage labels, domain docs) and an Agent skills block in AGENTS.md, and check that the upstream mattpocock-skills plugin is installed.",
+      "use": "read the skill; its steps run from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "workflow",
+      "name": "auto-merge",
+      "path": ".github/workflows/auto-merge.yml",
+      "summary": "Auto-merge (reusable) - It arms GitHub auto-merge on a pull request only while the pull request is open, not a draft, and carries the `label` label; it disarms auto-merge when an armed pull request stops qualifying (label removed, converted to draft).",
+      "use": "uses: <repo>/.github/workflows/auto-merge.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "claude-code-review",
+      "path": ".github/workflows/claude-code-review.yml",
+      "summary": "DataCrew CI review (reusable) - A reusable workflow: call it from a thin per-repo workflow (see README.md).",
+      "use": "uses: <repo>/.github/workflows/claude-code-review.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "claude-mention",
+      "path": ".github/workflows/claude-mention.yml",
+      "summary": "Claude mention (reusable) - A reusable workflow for the `@claude` mention responder.",
+      "use": "uses: <repo>/.github/workflows/claude-mention.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "dispatch-ready-issues",
+      "path": ".github/workflows/dispatch-ready-issues.yml",
+      "summary": "Dispatch ready issues (reusable) - A reusable workflow: the half of an agentic factory that STARTS the work.",
+      "use": "uses: <repo>/.github/workflows/dispatch-ready-issues.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "go-public",
+      "path": ".github/workflows/go-public.yml",
+      "summary": "Go public (reusable) - Checks a private repository and, only when asked, makes it public.",
+      "use": "uses: <repo>/.github/workflows/go-public.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "guards",
+      "path": ".github/workflows/guards.yml",
+      "summary": "Public-repo guards (reusable) - Stops private information (private names, personal emails, tokens) from landing in a public repository.",
+      "use": "uses: <repo>/.github/workflows/guards.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "infra-promote",
+      "path": ".github/workflows/infra-promote.yml",
+      "summary": "Infra promote (reusable) - Promotes a green commit on the main branch to the deploy branch, and tags the promotion.",
+      "use": "uses: <repo>/.github/workflows/infra-promote.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "letta-code",
+      "path": ".github/workflows/letta-code.yml",
+      "summary": "Letta Code (reusable) - It lets someone with write access summon a Letta agent: Nothing else summons it.",
+      "use": "uses: <repo>/.github/workflows/letta-code.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "pr-title",
+      "path": ".github/workflows/pr-title.yml",
+      "summary": "Pull request title (reusable) - Optional check that a pull request's title follows Conventional Commits, so squash-merge subjects share one style: `type(optional scope)!: subject`.",
+      "use": "uses: <repo>/.github/workflows/pr-title.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "python-ci",
+      "path": ".github/workflows/python-ci.yml",
+      "summary": "Python CI (reusable) - Lint (pre-commit on all files) and test (uv + pytest) for a Python project that uses uv.",
+      "use": "uses: <repo>/.github/workflows/python-ci.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "ready-when-green",
+      "path": ".github/workflows/ready-when-green.yml",
+      "summary": "Ready when green (reusable) - An author that has finished adds the `ready-label` label to its draft PR; this marks the PR ready once the `ci-check` check is green on its head, which starts the review loop (claude-code-review.yml skips drafts and starts on ready_for_review).",
+      "use": "uses: <repo>/.github/workflows/ready-when-green.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "release",
+      "path": ".github/workflows/release.yml",
+      "summary": "Release (reusable) - Wraps release-please (manifest mode).",
+      "use": "uses: <repo>/.github/workflows/release.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "select-runner",
+      "path": ".github/workflows/select-runner.yml",
+      "summary": "Select runner (reusable) - A reusable workflow that picks the runner for a run: the caller's self-hosted label when the repository is private and every account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise.",
+      "use": "uses: <repo>/.github/workflows/select-runner.yml@<sha>"
+    }
+  ],
+  "version": 1
+}

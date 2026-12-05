@@ -1,4 +1,6 @@
-# Where to look before you build or name something. Read by the find-upstream skill (agent-baseline).
+# Where to look before you build or name something. The find-upstream skill and its hooks live in this
+# repository (ci-workflows). The parent and pinned commit come from `.scaffold.lock` where one exists;
+# this file is only a fallback that names the parent for a repository that has no lock.
 # This repo is the root of the chain: nothing upstream of it.
 repo: datacrew-space/ci-workflows
 upstream: []

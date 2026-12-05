@@ -71,6 +71,14 @@ Sending a child's change to parent-owned text up to the parent as a pull request
 that parent can take it.
 _Avoid_: "push upstream" for the pull request itself.
 
+**Primitive**
+A reusable thing a parent publishes that a child can inherit instead of writing its own: a
+workflow, hook, skill, agent or script.
+
+**Primitives index**
+The generated list of a parent's primitives, with a one-line summary of each. See
+`docs/primitives.md`.
+
 ## Organization
 
 **datacrew-space org**

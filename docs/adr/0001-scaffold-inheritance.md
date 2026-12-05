@@ -131,3 +131,22 @@ Decided while building the lock check (the first pilot slice).
   the parent's file at the pinned commit. Wiring that CI step into a child is part of migrating it.
 - **Report-before-block still holds.** The hook checks only files listed in a lock, and no child
   has one until it is migrated, so shipping it before the drift report blocks nothing.
+
+## Addendum (2026-12-04, find-upstream)
+
+Decided while building the find-upstream work, so an agent in a child finds what it could inherit
+before it writes new code.
+
+- **One record of the parent.** A child's parent and pinned commit are recorded in `.scaffold.lock`
+  and nowhere else. `.agents/upstream.yaml` is only a fallback that names the parent for a
+  repository with no lock, so nothing keeps two records.
+- **A primitives index.** Each parent publishes `.agents/primitives.json`, generated from what the
+  repository already declares (workflows, hooks, skills, agents, scripts) and never written by hand.
+  A test fails when the committed file is stale. See `docs/primitives.md`.
+- **Where the instructions live.** The inheritance instructions and hooks (the find-upstream skill,
+  a SessionStart digest and PreToolUse prompts) live in this repository, not in agent-baseline,
+  because app and infrastructure repositories need them too and do not all start from agent-baseline.
+- **Where the hook runs from is still open.** Whether it runs at user level, through the existing
+  `configs/claude/settings.base.json` and `scripts/bootstrap_claude_settings.py`, or is seeded into
+  each child is decided in the hooks slice. Either way it reuses that installer and does not add a
+  second one.
