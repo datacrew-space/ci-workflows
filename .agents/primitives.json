@@ -163,6 +163,13 @@
     },
     {
       "kind": "script",
+      "name": "check_required_green.py",
+      "path": "scripts/check_required_green.py",
+      "summary": "Decide whether a named check is green for a commit.",
+      "use": "run scripts/check_required_green.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "classify-claude-review.sh",
       "path": "scripts/classify-claude-review.sh",
       "summary": "Exit 0 and print the kind on stdout when the failure is a tooling failure; exit 1 for everything else (real review error, or no execution file).",
@@ -209,6 +216,13 @@
       "path": "scripts/onboard-review-loop.sh",
       "summary": "A wizard walks a human through a manual procedure, step by step.",
       "use": "run scripts/onboard-review-loop.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "promote-deploy.sh",
+      "path": "scripts/promote-deploy.sh",
+      "summary": "Usage (run inside a clone with full history; all input is environment):",
+      "use": "run scripts/promote-deploy.sh from a checkout of the parent at the pinned commit"
     },
     {
       "kind": "script",
@@ -398,6 +412,13 @@
       "path": ".github/workflows/guards.yml",
       "summary": "Public-repo guards (reusable) - Stops private information (private names, personal emails, tokens) from landing in a public repository.",
       "use": "uses: <repo>/.github/workflows/guards.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "infra-promote",
+      "path": ".github/workflows/infra-promote.yml",
+      "summary": "Infra promote (reusable) - Promotes a green commit on the main branch to the deploy branch, and tags the promotion.",
+      "use": "uses: <repo>/.github/workflows/infra-promote.yml@<sha>"
     },
     {
       "kind": "workflow",
