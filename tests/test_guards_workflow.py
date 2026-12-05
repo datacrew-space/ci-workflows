@@ -224,6 +224,7 @@ def test_exported_hooks():
     assert set(hooks) == {
         "private-terms", "private-terms-message", "commit-identity",
         "docs-internal-refs", "docs-private-links", "docs-python-imports", "gitattributes-lf", "scaffold-lock",
+        "primitives-index",
     }
     assert {h["language"] for h in hooks.values()} == {"script"}
     assert hooks["private-terms"]["entry"] == "scripts/check-private-terms.sh --staged"

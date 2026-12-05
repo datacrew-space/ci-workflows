@@ -32,3 +32,10 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+      - id: primitives-index
+        name: primitives-index (regenerate .agents/primitives.json)
+        entry: bash scripts/run-python.sh scripts/build_primitives.py --root . --write
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/|skills/|\.agents/agents/|agents/|scripts/|configs/claude/|\.pre-commit-hooks\.yaml$)
+        stages: [pre-commit]

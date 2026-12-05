@@ -33,6 +33,16 @@ A source with no summary stops the run and names its path: add a description at 
 (a docstring for Python, a leading comment for shell, frontmatter `description:` for a skill or agent,
 a `name:` for a hook).
 
+## Finding a primitive
+
+`scripts/find_upstream.py` searches the index, and the `find-upstream` skill says what to do with a hit
+([find-upstream.md](find-upstream.md)). A bare `skills/` folder is not auto-loaded in another repository,
+so the skill is delivered by the AGENTS.md pointer for now. Copying it into `~/.claude/skills` at
+bootstrap is a follow-up in the hooks slice and is not built yet.
+
+The `primitives-index` pre-commit hook regenerates the file on a commit that changes a primitive, so
+`--write` rarely needs running by hand. The CI staleness test stays as the backstop.
+
 ## Example
 
 ```json
