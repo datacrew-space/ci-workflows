@@ -10,6 +10,8 @@ This repo is the root of the chain `homestead -> crew-blog -> app-baseline -> ci
 
 If a downstream repo needs a CI primitive that every downstream will want, it belongs here, not copied into the downstream repo.
 
+Before you write new code, run `python3 -I scripts/find_upstream.py <query>` and reuse a hit (see `skills/find-upstream/SKILL.md`). Children get the same pointer from the `set-up-tickets` AGENTS.md block.
+
 ## Layout
 
 - `.github/workflows/` the reusable workflow and this repo's own CI.
@@ -18,7 +20,8 @@ If a downstream repo needs a CI primitive that every downstream will want, it be
 - `examples/` caller workflow and CI agent prompt templates. `agents/` on-demand reviewer agent.
 - `skills/` agent skills. `skills/set-up-ci-flows/` is the one path to enable the CI agents in a
   repository (start there; it names each agent and its switch). `skills/connect-secrets-manager/`
-  connects the secrets manager it needs. `skills/configure-repo-ci/` sets up or audits a repository's
+  connects the secrets manager it needs. `skills/find-upstream/` searches the primitives index before you build
+  (`scripts/find_upstream.py`). `skills/configure-repo-ci/` sets up or audits a repository's
   CI, CD and branch configuration with this repository's conventions. `skills/set-up-tickets/` adds the
   triage labels, the `docs/agents` guides and the AGENTS.md block to a repository
   (`scripts/ensure-triage-labels.sh`, `scripts/add-ticket-docs.sh`). `skills/go-public/` makes a private repository public behind a dry run, a typed confirmation and an

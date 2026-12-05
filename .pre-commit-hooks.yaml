@@ -62,3 +62,14 @@
   pass_filenames: false
   always_run: true
   stages: [pre-commit]
+# Primitives index (docs/primitives.md). Regenerates .agents/primitives.json when a workflow, skill,
+# agent, script, hook or Claude hook config changes, so the commit fixes the index and never ships a
+# stale one. pre-commit stops the commit once when it rewrites the file; stage it and commit again.
+- id: primitives-index
+  name: primitives-index (regenerate .agents/primitives.json)
+  entry: scripts/run-python.sh scripts/build_primitives.py --root . --write
+  language: script
+  minimum_pre_commit_version: 3.2.0
+  pass_filenames: false
+  files: ^(\.github/workflows/|skills/|\.agents/agents/|agents/|scripts/|configs/claude/|\.pre-commit-hooks\.yaml$)
+  stages: [pre-commit]

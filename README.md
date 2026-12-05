@@ -18,7 +18,7 @@ And four **docs hooks** for repositories that publish documentation: internal re
 private trackers, Python samples whose imports don't resolve, and a missing LF `.gitattributes`
 ([docs/docs-hooks.md](docs/docs-hooks.md)).
 
-A generated **primitives index** (`.agents/primitives.json`) lists what a child can inherit ([docs/primitives.md](docs/primitives.md)).
+A generated **primitives index** (`.agents/primitives.json`) lists what a child can inherit ([docs/primitives.md](docs/primitives.md)). `scripts/find_upstream.py` searches it, and the `find-upstream` skill says what to do with a hit ([docs/find-upstream.md](docs/find-upstream.md)).
 
 A pull request gets an independent review from a reviewer agent. If the reviewer asks for changes,
 a responder agent may push small fixes to the PR branch, and the PR is reviewed once more. The loop
