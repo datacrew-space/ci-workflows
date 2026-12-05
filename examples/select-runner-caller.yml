@@ -27,7 +27,8 @@ jobs:
     with:
       tooling-ref: <COMMIT_SHA>
       # Either pass the two values here, or leave them out and put them in this repository's config.yaml
-      # under `runners:` (self-hosted, trusted-actors); see docs/select-runner.md. An input that is set wins.
+      # under `runners:` (self-hosted, trusted-actors), or give each person their own runner under
+      # `local-runners:` (login: label); see docs/select-runner.md. An input that is set wins.
       trusted-runs-on: '["self-hosted","linux"]'
       trusted-actors: '["trusted-user"]'
 
