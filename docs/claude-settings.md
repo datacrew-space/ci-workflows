@@ -13,8 +13,25 @@
 - A `SessionStart` hook on `compact` that prints `hooks/after-compact.md`, a reminder to re-read the handoff
   and re-check state before continuing.
 
-The two text files live in `configs/claude/hooks/` and are copied to `<claude-dir>/hooks/`. The hook commands
-read them from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/`, so they follow `CLAUDE_CONFIG_DIR` when it is set.
+- Two inheritance hooks (ADR 0001, find-upstream), both standard-library Python and offline:
+  - `session_digest.py`, a `SessionStart` hook on `startup|resume|clear|compact`. It runs
+    `scripts/find_upstream.py --hook-digest` from the session's directory and adds the output to the
+    session context. When that script is absent, fails or prints nothing, it prints nothing.
+  - `inheritance_gate.py`, a `PreToolUse` hook on `Write|Edit`. For a new file in a git repository it adds a
+    one-line note to run `python3 -I scripts/find_upstream.py <topic>` first, when that script exists. For a
+    file listed in the repository's `.scaffold.lock`, it asks you to confirm an edit that changes the text above
+    the scaffold-lock marker (the parent's text), and names the two ways out: move the change below the marker
+    (an addendum, for this repo and its children) or promote it to the parent (every child). It reads
+    `scripts/scaffold_lock.py` from the repository being edited, else the copy of that file the installer puts
+    beside the hook in `<claude-dir>/hooks/`.
+    This is the only place a hook can stop an edit, and it only asks. Every other case, and any error inside
+    the hook, exits 0 with no output.
+
+The text files and the two scripts live in `configs/claude/hooks/` and are copied to `<claude-dir>/hooks/`. The
+hook commands read them from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/`, so they follow `CLAUDE_CONFIG_DIR`
+when it is set. The two Python hooks run through bash with
+`py=$(command -v python3 || command -v python) || exit 0; exec "$py" -I <file>`, so the same command works on
+Linux and on Windows with Git Bash (where `python3` is often missing), and does nothing when no Python is found.
 
 ## Run it
 
@@ -37,7 +54,7 @@ Merge rules:
 - A different value you already have for a key the fragment names is kept and reported. `--force` takes the
   fragment's value instead. The same goes for a hook file in `<claude-dir>/hooks/` whose content differs.
 - Hook groups: one of yours counts as the shared group when it has the same `matcher` (none equals none) and one
-  of its commands prints the same `hooks/<file>.md`. If it is identical, nothing happens. If it differs it is a
+  of its commands names the same `hooks/<file>` (`.md` or `.py`). If it is identical, nothing happens. If it differs it is a
   conflict: kept and reported, and `--force` replaces it in place, leaving one group. Your other groups under the
   same event are never touched. A machine set up by an earlier version of this script, whose hook commands
   say `~/.claude/hooks/...`, therefore reports a conflict for the two hook groups until you run it with `--force`.

@@ -3,7 +3,8 @@
 Standard library only, so it runs on a machine with nothing else installed.
 
   - reads `configs/claude/settings.base.json` (and any `--overlay` files) and merges them into
-    `<claude-dir>/settings.json`; copies `configs/claude/hooks/*` to `<claude-dir>/hooks/`
+    `<claude-dir>/settings.json`; copies `configs/claude/hooks/*` and `scripts/scaffold_lock.py` (which the lock gate
+    imports) to `<claude-dir>/hooks/`
   - the base and the overlays are composed into one fragment first (a later fragment wins over an
     earlier one), and only that fragment is merged into the user's file
   - dry run by default: prints a unified diff and one line per hook file, writes nothing
@@ -12,7 +13,7 @@ Standard library only, so it runs on a machine with nothing else installed.
   - keys the fragments do not name are never touched
   - a scalar or list the user already has with a different value is kept and reported;
     `--force` takes the fragment's value. Under `hooks`, a group of the user's counts as the shared
-    one when it has the same `matcher` and prints the same `hooks/<file>.md`; a differing one is a
+    one when it has the same `matcher` and names the same `hooks/<file>` (.md or .py); a differing one is a
     conflict (kept, or replaced in place by `--force`). Other groups are never touched, and a group
     the user lacks is appended.
   - a symlinked settings file is written through to its target; line endings and file mode are kept
@@ -42,6 +43,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = REPO_ROOT / "configs" / "claude" / "settings.base.json"
 HOOKS_SRC = REPO_ROOT / "configs" / "claude" / "hooks"
+# Installed next to the hooks, because a hook runs from the user level and cannot reach this checkout.
+HOOKS_EXTRA_SRC = (REPO_ROOT / "scripts" / "scaffold_lock.py",)
 
 
 class SettingsFileError(Exception):
@@ -67,7 +70,7 @@ def default_claude_dir(environ=os.environ) -> Path:
     return Path(configured).expanduser() if configured else Path("~/.claude").expanduser()
 
 
-_HOOK_FILE = re.compile(r"hooks/([\w.-]+\.md)")
+_HOOK_FILE = re.compile(r"hooks/([\w.-]+\.(?:md|py))")
 
 
 def _hook_files(group) -> set[str]:
@@ -165,10 +168,10 @@ def _check_writable_dir(path: Path, what: str) -> None:
         raise SettingsFileError(f"{what} {path} is not usable: {probe} is not writable")
 
 
-def plan_hook_files(src_dir: Path, dest_dir: Path, force: bool) -> list[HookFilePlan]:
+def plan_hook_files(src_dir: Path, dest_dir: Path, force: bool, extra: tuple[Path, ...] = ()) -> list[HookFilePlan]:
     _check_writable_dir(dest_dir, "hooks directory")
     plans = []
-    for src in sorted(p for p in src_dir.iterdir() if p.is_file()):
+    for src in [*sorted(p for p in src_dir.iterdir() if p.is_file()), *extra]:
         content = src.read_bytes()
         dest = dest_dir / src.name
         if dest.is_dir():
@@ -222,7 +225,7 @@ def build_plan(claude_dir: Path, overlays: list[Path], force: bool) -> Plan:
     merged, conflicts = merge_settings(current, fragment, force)
     _check_writable_dir(settings_path.parent, "settings directory")
     hooks_dir = claude_dir / "hooks"
-    hook_plans = plan_hook_files(HOOKS_SRC, hooks_dir, force)
+    hook_plans = plan_hook_files(HOOKS_SRC, hooks_dir, force, HOOKS_EXTRA_SRC)
 
     if existing_bytes is None:
         old_text, newline = "", "\n"

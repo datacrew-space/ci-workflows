@@ -14,7 +14,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "bootstrap_claude_settings.py"
 BASE = json.loads((ROOT / "configs" / "claude" / "settings.base.json").read_text(encoding="utf-8"))
-HOOK_FILES = ("compact-instructions.md", "after-compact.md")
+HOOK_FILES = (
+    "compact-instructions.md",
+    "after-compact.md",
+    "session_digest.py",
+    "inheritance_gate.py",
+    "scaffold_lock.py",
+)
 
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -74,7 +80,8 @@ def test_apply_adds_base_keeps_unrelated_and_leaves_backup(tmp_path):
     found = backups(tmp_path)
     assert len(found) == 1 and found[0].read_bytes() == before
     for name in HOOK_FILES:
-        assert (tmp_path / "hooks" / name).read_bytes() == (ROOT / "configs" / "claude" / "hooks" / name).read_bytes()
+        src = ROOT / "scripts" / name if name == "scaffold_lock.py" else ROOT / "configs" / "claude" / "hooks" / name
+        assert (tmp_path / "hooks" / name).read_bytes() == src.read_bytes()
 
 
 def test_second_apply_reports_no_changes_and_writes_no_backup(tmp_path):
@@ -290,7 +297,7 @@ def test_hook_commands_read_from_config_dir_or_home_default(tmp_path, with_var):
     assert run(where, "--apply", env=env).returncode == 0
     commands = [g["hooks"][0]["command"] for groups in BASE["hooks"].values() for g in groups]
     assert commands and all("${CLAUDE_CONFIG_DIR:-$HOME/.claude}" in c for c in commands)
-    for command in commands:
+    for command in (c for c in commands if c.startswith("cat ")):
         done = subprocess.run(["bash", "-c", command], capture_output=True, env=env)
         assert done.returncode == 0, done.stderr
         assert done.stdout.strip()
@@ -305,13 +312,14 @@ def test_differing_shared_hook_group_is_kept_and_reported_force_replaces_in_plac
     path = write_settings(tmp_path, mine)
     result = run(tmp_path, "--apply")
     assert result.returncode == 0, result.stderr
-    assert load(path)["hooks"] == mine["hooks"]
+    assert load(path)["hooks"]["PreCompact"] == mine["hooks"]["PreCompact"]
+    assert load(path)["hooks"]["SessionStart"][:2] == mine["hooks"]["SessionStart"]
     assert "kept your value for hooks.PreCompact" in result.stdout
     assert "kept your value for hooks.SessionStart" in result.stdout
     assert run(tmp_path, "--apply", "--force").returncode == 0
     hooks = load(path)["hooks"]
     assert hooks["PreCompact"] == [OTHER_HOOK, *BASE["hooks"]["PreCompact"]]
-    assert hooks["SessionStart"] == [*BASE["hooks"]["SessionStart"], OTHER_HOOK]
+    assert hooks["SessionStart"] == [BASE["hooks"]["SessionStart"][0], OTHER_HOOK, *BASE["hooks"]["SessionStart"][1:]]
     assert run(tmp_path, "--apply").stdout.count("kept your value") == 0
 
 
