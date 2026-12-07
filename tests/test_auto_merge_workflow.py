@@ -236,6 +236,25 @@ def test_an_app_token_is_opt_in_and_wired(doc):
     assert reconcile["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token || github.token }}"
 
 
+def test_infisical_app_credentials_are_read_from_the_exported_secret_names():
+    """The Infisical action exports the configured secret names, not AUTOMERGE_APP_ID."""
+    workflow = load(WORKFLOW)
+    inputs = workflow[True]["workflow_call"]["inputs"]
+    assert inputs["app-id-secret"]["default"] == "CI_REVIEW_RESPONDER_APP_ID"
+    assert inputs["app-private-key-secret"]["default"] == "CI_REVIEW_RESPONDER_PRIVATE_KEY"
+    mint = step(workflow, "Mint the auto-merge App token")
+    assert mint["with"]["app-id"] == "${{ secrets.AUTOMERGE_APP_ID || env[inputs.app-id-secret] }}"
+    assert mint["with"]["private-key"] == (
+        "${{ secrets.AUTOMERGE_APP_PRIVATE_KEY || env[inputs.app-private-key-secret] }}"
+    )
+
+
+def test_the_example_caller_uses_a_fixed_hosted_runner():
+    """The auto-merge job holds a write token, so it never follows CI_RUNS_ON to a self-hosted runner."""
+    job = load(CALLER)["jobs"]["auto-merge"]
+    assert job["with"]["runs-on"] == '"ubuntu-latest"'
+
+
 def test_the_example_caller_has_no_job_level_if_that_could_skip_a_run():
     caller = load(CALLER)
     job = caller["jobs"]["auto-merge"]
