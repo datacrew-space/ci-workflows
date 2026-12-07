@@ -45,6 +45,8 @@ jobs:
       infisical-domain: ${{ vars.INFISICAL_DOMAIN }}
       infisical-project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
       runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+      fallback-base-url: ${{ vars.HOUSE_GATEWAY_BASE_URL }}
+      fallback-model: claude-house
       reviewer-agent: .agents/agents/code-reviewer.md
       responder-agent: .agents/agents/review-responder.md
       # Renovate opens the dependency PRs; without this the action refuses to run for it ("non-human
@@ -57,3 +59,4 @@ jobs:
     secrets:
       INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
       INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+      FALLBACK_AUTH_TOKEN: ${{ secrets.HOUSE_GATEWAY_TOKEN }}
