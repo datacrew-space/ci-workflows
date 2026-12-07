@@ -146,12 +146,18 @@ on:
       fallback-base-url:
         description: >-
           Base URL of an Anthropic Messages API-compatible endpoint for fallback when the primary
-          Claude token is exhausted (usage limit, auth failure). e.g. http://HOST:PORT
-          Empty (default) disables the fallback. When set, a failed
+          Claude token is exhausted (usage limit, auth failure). e.g. https://llm.example/v1 or
+          http://HOST:PORT. Empty (default) disables the fallback. When set, a failed
           claude-code-action step that classifies as a usage/auth failure retries once against
           this endpoint with the same prompt and tool permissions.
         type: string
         default: ""
+      fallback-model:
+        description: >-
+          Model handle requested from the fallback endpoint. Defaults to `house`, the model alias
+          served by the DataCrew gateway; the health gate verifies it appears in /v1/models.
+        type: string
+        default: "house"
       auto-merge-label:
         description: >-
           Label to add when the review approves and remove on any red outcome. Empty (default)
@@ -164,6 +170,11 @@ on:
         required: true
       INFISICAL_CLIENT_SECRET:
         required: true
+      FALLBACK_AUTH_TOKEN:
+        description: >-
+          Bearer token for the fallback endpoint. Optional when the endpoint is on a trusted LAN;
+          required by the public DataCrew gateway. Exposed only to the fallback steps.
+        required: false
 
 jobs:
   # No model, no secrets: only decides whether this head still needs the paid review. Fail open:
@@ -529,22 +540,27 @@ jobs:
           && steps.claude-review.outcome == 'failure'
           && inputs.fallback-base-url != '' }}
         continue-on-error: true
+        env:
+          FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         run: |
           set -u
           url="${{ inputs.fallback-base-url }}"
-          echo "--- checking $url/v1/models ---"
-          if ! models=$(curl -sf --connect-timeout 10 "$url/v1/models"); then
+          model="${{ inputs.fallback-model }}"
+          auth=()
+          if [ -n "${FALLBACK_AUTH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $FALLBACK_AUTH_TOKEN"); fi
+          echo "--- checking $url/v1/models for $model ---"
+          if ! models=$(curl -sf --connect-timeout 10 "${auth[@]}" "$url/v1/models"); then
             echo "fallback=skip" >> "$GITHUB_OUTPUT"
             echo "::warning::fallback: gateway unreachable at $url; skipping"
             exit 0
           fi
-          if ! echo "$models" | grep -q '"qwen4-35b-a3b"'; then
+          if ! echo "$models" | grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$model\""; then
             echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: qwen4-35b-a3b not routed at $url; skipping"
+            echo "::warning::fallback: $model not routed at $url; skipping"
             exit 0
           fi
           echo "fallback=ready" >> "$GITHUB_OUTPUT"
-          echo "PASS: fallback endpoint ready (qwen4-35b-a3b routed)"
+          echo "PASS: fallback endpoint ready ($model routed)"
 
       - name: Run code-reviewer agent (fallback)
         id: claude-review-fallback
@@ -556,14 +572,15 @@ jobs:
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku
           ANTHROPIC_BASE_URL: ${{ inputs.fallback-base-url }}
-          ANTHROPIC_API_KEY: ci-fallback-not-used
+          ANTHROPIC_API_KEY: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
-          anthropic_api_key: ci-fallback-not-used
+          anthropic_api_key: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           github_token: ${{ steps.agent-token.outputs.token }}
           allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
           claude_args: >-
-            --model qwen4-35b-a3b --permission-mode default
+            --model ${{ inputs.fallback-model }} --permission-mode default
             --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/**),Write(/${{ runner.temp }}/review/**),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git diff --stat origin/${{ inputs.base-branch }}...HEAD),Bash(git diff --name-only origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline origin/${{ inputs.base-branch }}..HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
             --disallowedTools "Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
@@ -605,7 +622,7 @@ jobs:
         id: scan
         if: ${{ always() }}
         env:
-          SCAN_ENV_NAMES: CLAUDE_CODE_OAUTH_TOKEN
+          SCAN_ENV_NAMES: CLAUDE_CODE_OAUTH_TOKEN FALLBACK_AUTH_TOKEN
         run: |
           if bash "$TOOLING/scripts/scan-secrets.sh" "$REVIEW_DIR"; then
             echo "leaked=false" >> "$GITHUB_OUTPUT"
@@ -704,6 +721,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+          FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         run: |
           review="$REVIEW_DIR/review.md"
           if [ ! -s "$review" ]; then
@@ -711,7 +729,7 @@ jobs:
             exit 0
           fi
           # The step above already scanned; this is the last look before the text is public.
-          SCAN_ENV_NAMES=CLAUDE_CODE_OAUTH_TOKEN bash "$TOOLING/scripts/scan-secrets.sh" "$review" || {
+          SCAN_ENV_NAMES="CLAUDE_CODE_OAUTH_TOKEN FALLBACK_AUTH_TOKEN" bash "$TOOLING/scripts/scan-secrets.sh" "$review" || {
             echo "::error::the review holds something token-shaped; refusing to post"
             exit 1
           }
@@ -947,22 +965,27 @@ jobs:
           && steps.respond-agent.outcome == 'failure'
           && inputs.fallback-base-url != '' }}
         continue-on-error: true
+        env:
+          FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         run: |
           set -u
           url="${{ inputs.fallback-base-url }}"
-          echo "--- checking $url/v1/models ---"
-          if ! models=$(curl -sf --connect-timeout 10 "$url/v1/models"); then
+          model="${{ inputs.fallback-model }}"
+          auth=()
+          if [ -n "${FALLBACK_AUTH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $FALLBACK_AUTH_TOKEN"); fi
+          echo "--- checking $url/v1/models for $model ---"
+          if ! models=$(curl -sf --connect-timeout 10 "${auth[@]}" "$url/v1/models"); then
             echo "fallback=skip" >> "$GITHUB_OUTPUT"
             echo "::warning::fallback: gateway unreachable at $url; skipping"
             exit 0
           fi
-          if ! echo "$models" | grep -q '"qwen4-35b-a3b"'; then
+          if ! echo "$models" | grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$model\""; then
             echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: qwen4-35b-a3b not routed at $url; skipping"
+            echo "::warning::fallback: $model not routed at $url; skipping"
             exit 0
           fi
           echo "fallback=ready" >> "$GITHUB_OUTPUT"
-          echo "PASS: fallback endpoint ready (qwen4-35b-a3b routed)"
+          echo "PASS: fallback endpoint ready ($model routed)"
 
       - name: Run review-responder agent (fallback)
         id: respond-agent-fallback
@@ -974,16 +997,17 @@ jobs:
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku
           ANTHROPIC_BASE_URL: ${{ inputs.fallback-base-url }}
-          ANTHROPIC_API_KEY: ci-fallback-not-used
+          ANTHROPIC_API_KEY: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
-          anthropic_api_key: ci-fallback-not-used
+          anthropic_api_key: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           github_token: ${{ steps.agent-token.outputs.token }}
           bot_name: ${{ format('{0}[bot]', inputs.responder-bot-login) }}
           bot_id: ${{ inputs.responder-bot-id }}
           allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
           claude_args: >-
-            --model qwen4-35b-a3b --permission-mode default
+            --model ${{ inputs.fallback-model }} --permission-mode default
             --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
             --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
@@ -1053,7 +1077,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REVIEWED_SHA: ${{ github.event.pull_request.head.sha }}
-          SCAN_ENV_NAMES: CLAUDE_CODE_OAUTH_TOKEN
+          SCAN_ENV_NAMES: CLAUDE_CODE_OAUTH_TOKEN FALLBACK_AUTH_TOKEN
         run: |
           dir="$RUNNER_TEMP/response"
           if [ ! -s "$dir/response.md" ]; then

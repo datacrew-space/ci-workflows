@@ -52,6 +52,10 @@ jobs:
       # responder-agent: .agents/agents/review-responder.md # not there yet, the generic template is used (warning)
       # runs-on: '["self-hosted", "linux"]'   # JSON; default is "ubuntu-latest"
       # push-runs-on: '"ubuntu-latest"'       # JSON; unset disables the responder's push
+      # fallback-base-url: 'https://llm.datacrew.space'  # retry once on house when Claude is exhausted
+      # fallback-model: house                           # model handle served by that endpoint
     secrets:
       INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
       INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+      # Required only when fallback-base-url points at the public DataCrew gateway:
+      FALLBACK_AUTH_TOKEN: ${{ secrets.HOUSE_GATEWAY_TOKEN }}
