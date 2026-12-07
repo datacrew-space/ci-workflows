@@ -398,7 +398,7 @@ def test_the_review_job_scans_before_anything_leaves_the_runner(jobs):
     assert agent_i < scan_i < verdict_i < upload_i < post_i, names
     run = steps[scan_i]["run"]
     assert "scan-secrets.sh" in run and "-delete" in run  # a hit removes the files: no artifact, no comment
-    assert steps[scan_i]["env"]["SCAN_ENV_NAMES"].split() == ["CLAUDE_CODE_OAUTH_TOKEN"]
+    assert steps[scan_i]["env"]["SCAN_ENV_NAMES"].split() == ["CLAUDE_CODE_OAUTH_TOKEN", "FALLBACK_AUTH_TOKEN"]
     assert str(steps[verdict_i]["env"]["LEAKED"]) == "${{ steps.scan.outputs.leaked }}"
     assert "tooling-failure" in steps[verdict_i]["run"] and "LEAKED" in steps[verdict_i]["run"]
     post = steps[post_i]["run"]
