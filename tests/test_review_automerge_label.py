@@ -19,8 +19,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "claude-code-review.yml"
 GH_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
-  "api repos/o/r/issues/7/labels --jq --arg label automerge"*) echo "${HAS:-false}" ;;
-  "api repos/o/r/issues/7/labels --jq --arg label needs merge"*) echo "${HAS:-false}" ;;
+  "api repos/o/r/issues/7/labels --jq "*) echo "${HAS:-false}" ;;
   "api repos/o/r/issues/7/labels -f labels[]=automerge") echo "added" >> "$GH_LOG" ;;
   "api repos/o/r/issues/7/labels -f labels[]=needs merge") echo "added" >> "$GH_LOG" ;;
   "api -X DELETE repos/o/r/issues/7/labels/automerge") echo "deleted" >> "$GH_LOG" ;;
@@ -55,6 +54,7 @@ def test_success_adds_the_label_once(tmp_path):
     calls = run(tmp_path, "automerge", "success", has="false")
     assert "label create automerge" in calls[1]
     assert "api repos/o/r/issues/7/labels -f labels[]=automerge" in calls
+    assert not any("--arg" in c for c in calls), "gh api does not accept --arg"
     calls = run(tmp_path / "b", "automerge", "success", has="true")
     assert not any("label create" in c or "labels[]=automerge" in c for c in calls)
 

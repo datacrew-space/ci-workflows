@@ -41,14 +41,14 @@ Claude Code's gateway discovery filters `/v1/models` ids for "claude" or "anthro
 | Sub-agents | None for the reviewer; the responder's fallback still uses `CLAUDE_CODE_SUBAGENT_MODEL: haiku`, which the fallback model ignores |
 | Trigger | Primary step fails AND the fallback health gate passes |
 | Health gate | `GET /v1/models` must list the requested model before attempting |
-| Auth | Optional `FALLBACK_AUTH_TOKEN` sent as `x-api-key`; the public gateway requires it |
+| Auth | Optional `FALLBACK_AUTH_TOKEN` sent as `Authorization: Bearer`; the public gateway requires it |
 
 Caller usage:
 
 ```yaml
 uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@<sha>
 with:
-  fallback-base-url: 'https://llm.datacrew.space'
+  fallback-base-url: ${{ vars.HOUSE_GATEWAY_BASE_URL }}
   fallback-model: claude-house
   # ... other inputs ...
 secrets:

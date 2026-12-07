@@ -15,8 +15,9 @@ state="${4:?state}"
 [ -n "$label" ] || exit 0
 
 has_label() {
-  gh api "repos/$repo/issues/$pr/labels" --jq --arg label "$label" \
-    '[.[].name] | index($label) != null'
+  local label_json
+  label_json=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$label")
+  gh api "repos/$repo/issues/$pr/labels" --jq "[.[].name] | index($label_json) != null"
 }
 
 if [ "$state" = success ]; then

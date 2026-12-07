@@ -80,8 +80,19 @@ print(json.dumps({
 PY
 
 response_file="$work/response.json"
+curl_config="$work/curl.cfg"
+python3 - "$curl_config" <<'PY'
+import os
+import sys
+
+token = os.environ["FALLBACK_AUTH_TOKEN"]
+escaped = token.replace("\\", "\\\\").replace('"', '\\"')
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    fh.write(f'header = "Authorization: Bearer {escaped}"\n')
+os.chmod(sys.argv[1], 0o600)
+PY
 if ! curl -sS --max-time 900 --retry 2 --retry-delay 5 --retry-all-errors \
-    -H "x-api-key: ${FALLBACK_AUTH_TOKEN}" \
+    --config "$curl_config" \
     -H "anthropic-version: 2023-06-01" \
     -H "content-type: application/json" \
     --data-binary @"$work/payload.json" \

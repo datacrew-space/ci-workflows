@@ -45,7 +45,9 @@ def _curl_stub(tmp_path: Path, response: dict) -> Path:
         "#!/usr/bin/env bash\n"
         'out=""\n'
         "while [ $# -gt 0 ]; do\n"
-        '  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi\n'
+        '  if [ "$1" = "-o" ]; then out="$2"; shift 2\n'
+        '  elif [ "$1" = "--data-binary" ]; then cp "${2#@}" "$STUB_PAYLOAD"; shift 2\n'
+        "  else shift; fi\n"
         "done\n"
         'printf \'%s\' "$STUB_BODY" > "$out"\n',
         encoding="utf-8",
@@ -60,6 +62,7 @@ def _env(tmp_path: Path, bin_dir: Path, response: dict, review_dir: Path) -> dic
         {
             "PATH": f"{bin_dir}{os.pathsep}{env.get('PATH', '')}",
             "STUB_BODY": json.dumps(response),
+            "STUB_PAYLOAD": str(tmp_path / "payload.json"),
             "FALLBACK_BASE_URL": "http://fallback.test",
             "FALLBACK_MODEL": "claude-house",
             "FALLBACK_AUTH_TOKEN": "test-token",
@@ -114,6 +117,10 @@ def test_large_diff_is_truncated_without_sigpipe(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert (review_dir / "verdict").read_text(encoding="utf-8").strip() == "approved"
+    payload = json.loads((tmp_path / "payload.json").read_text(encoding="utf-8"))
+    user_prompt = payload["messages"][0]["content"]
+    assert "x" * 2000 not in user_prompt, "the diff was not truncated before sending"
+    assert len(user_prompt) < 4000
 
 
 def test_error_response_fails_loudly(tmp_path: Path) -> None:
