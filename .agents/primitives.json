@@ -275,6 +275,13 @@
     },
     {
       "kind": "script",
+      "name": "review-fallback-once.sh",
+      "path": "scripts/review-fallback-once.sh",
+      "summary": "Single-shot house review for the fallback path.",
+      "use": "run scripts/review-fallback-once.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "review-report.sh",
       "path": "scripts/review-report.sh",
       "summary": "Prints \"<state>|<label>|<ping>|<message>\": what the ci-review-orchestrator reports at the end of a review run.",
