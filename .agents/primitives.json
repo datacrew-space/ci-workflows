@@ -261,10 +261,24 @@
     },
     {
       "kind": "script",
+      "name": "review-automerge-label.sh",
+      "path": "scripts/review-automerge-label.sh",
+      "summary": "Adds <label> when <state> is \"success\" and removes it for any other state.",
+      "use": "run scripts/review-automerge-label.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "review-carry.sh",
       "path": "scripts/review-carry.sh",
       "summary": "Decides whether the review-verdict of an earlier commit of the PR can be carried to the new head because nothing but clean merges of the base branch came since.",
       "use": "run scripts/review-carry.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "review-fallback-once.sh",
+      "path": "scripts/review-fallback-once.sh",
+      "summary": "Single-shot house review for the fallback path.",
+      "use": "run scripts/review-fallback-once.sh from a checkout of the parent at the pinned commit"
     },
     {
       "kind": "script",

@@ -189,6 +189,10 @@ def test_it_is_a_reusable_workflow_with_a_default_squash_method(doc):
     assert inputs["label"]["default"] == "automerge"
 
 
+def step(doc: dict, name: str) -> dict:
+    return next(s for s in doc["jobs"]["reconcile"]["steps"] if s.get("name") == name)
+
+
 def test_the_script_is_checked_out_from_tooling_ref_not_the_caller(doc):
     steps = doc["jobs"]["reconcile"]["steps"]
     checkout = steps[0]["with"]
@@ -196,7 +200,7 @@ def test_the_script_is_checked_out_from_tooling_ref_not_the_caller(doc):
     assert checkout["ref"] == "${{ inputs.tooling-ref }}"
     assert checkout["sparse-checkout"] == "scripts/auto_merge.py"
     assert checkout["persist-credentials"] is False
-    assert "ci-tooling/scripts/auto_merge.py" in steps[1]["run"]
+    assert "ci-tooling/scripts/auto_merge.py" in step(doc, "Reconcile auto-merge with the label")["run"]
 
 
 def test_permissions_are_the_least_the_merge_call_needs(doc):
@@ -209,15 +213,46 @@ def test_the_pull_request_is_never_checked_out_and_no_event_text_reaches_a_shell
     assert "github.head_ref" not in text
     assert "github.event.pull_request.title" not in text
     assert "github.event.pull_request.body" not in text
-    step = doc["jobs"]["reconcile"]["steps"][1]
-    assert "${{" not in step["run"]
-    assert step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
+    reconcile = step(doc, "Reconcile auto-merge with the label")
+    assert "${{" not in reconcile["run"]
+    assert reconcile["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
 
 
 def test_runs_for_one_pull_request_queue_instead_of_cancelling(doc):
     group = doc["jobs"]["reconcile"]["concurrency"]
     assert group["cancel-in-progress"] is False
     assert "github.event.pull_request.number" in group["group"]
+
+
+def test_an_app_token_is_opt_in_and_wired(doc):
+    inputs = doc[True]["workflow_call"]["inputs"]
+    assert inputs["app-token"]["default"] is False
+    assert inputs["secret-source"]["default"] == "github"
+    mint = step(doc, "Mint the auto-merge App token")
+    assert mint["if"] == "${{ inputs.app-token }}"
+    assert mint["with"]["permission-contents"] == "write"
+    assert mint["with"]["permission-pull-requests"] == "write"
+    reconcile = step(doc, "Reconcile auto-merge with the label")
+    assert reconcile["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token || github.token }}"
+
+
+def test_infisical_app_credentials_are_read_from_the_exported_secret_names():
+    """The Infisical action exports the configured secret names, not AUTOMERGE_APP_ID."""
+    workflow = load(WORKFLOW)
+    inputs = workflow[True]["workflow_call"]["inputs"]
+    assert inputs["app-id-secret"]["default"] == "CI_REVIEW_RESPONDER_APP_ID"
+    assert inputs["app-private-key-secret"]["default"] == "CI_REVIEW_RESPONDER_PRIVATE_KEY"
+    mint = step(workflow, "Mint the auto-merge App token")
+    assert mint["with"]["app-id"] == "${{ secrets.AUTOMERGE_APP_ID || env[inputs.app-id-secret] }}"
+    assert mint["with"]["private-key"] == (
+        "${{ secrets.AUTOMERGE_APP_PRIVATE_KEY || env[inputs.app-private-key-secret] }}"
+    )
+
+
+def test_the_example_caller_uses_a_fixed_hosted_runner():
+    """The auto-merge job holds a write token, so it never follows CI_RUNS_ON to a self-hosted runner."""
+    job = load(CALLER)["jobs"]["auto-merge"]
+    assert job["with"]["runs-on"] == '"ubuntu-latest"'
 
 
 def test_the_example_caller_has_no_job_level_if_that_could_skip_a_run():
@@ -242,10 +277,10 @@ def test_the_readme_states_the_setting_and_every_consequence():
 
 
 def test_the_step_is_bash_and_cannot_swallow_a_failure(doc):
-    step = doc["jobs"]["reconcile"]["steps"][1]
-    assert step["shell"] == "bash"  # the runner then adds pipefail, so a failing script fails the tee pipeline
-    assert "||" not in step["run"]
-    assert "continue-on-error" not in step and "continue-on-error" not in doc["jobs"]["reconcile"]
+    reconcile = step(doc, "Reconcile auto-merge with the label")
+    assert reconcile["shell"] == "bash"  # the runner then adds pipefail, so a failing script fails the tee pipeline
+    assert "||" not in reconcile["run"]
+    assert "continue-on-error" not in reconcile and "continue-on-error" not in doc["jobs"]["reconcile"]
 
 
 def test_the_log_does_not_claim_auto_merge_was_enabled(tmp_path):
