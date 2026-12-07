@@ -361,6 +361,15 @@ jobs:
             exit 1
           fi
 
+      - name: Validate the fallback model
+        env:
+          MODEL: ${{ inputs.fallback-model }}
+        run: |
+          if ! [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::fallback-model must be a literal model handle ([A-Za-z0-9._-]+)"
+            exit 1
+          fi
+
       # allowed-bots goes into the action's allowed_bots list. Only named bot logins are accepted:
       # never `*`, which would let any bot start a review.
       - name: Validate the allowed-bots input
@@ -581,7 +590,6 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ github.token }}
         run: bash "$TOOLING/scripts/review-fallback-once.sh"
 
       # A 1-turn, $0 result is a tooling failure (usage limit or auth), not a review result.
@@ -849,6 +857,15 @@ jobs:
         run: |
           if ! [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
             echo "::error::base-branch must be a literal branch name ([A-Za-z0-9._/-]+)"
+            exit 1
+          fi
+
+      - name: Validate the fallback model
+        env:
+          MODEL: ${{ inputs.fallback-model }}
+        run: |
+          if ! [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::fallback-model must be a literal model handle ([A-Za-z0-9._-]+)"
             exit 1
           fi
 

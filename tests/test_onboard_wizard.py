@@ -72,7 +72,8 @@ def test_repo_secrets_set_by_the_wizard_are_the_ones_the_workflow_requires():
     assert set_by_wizard == required
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
     passed = set(caller["jobs"]["review"]["secrets"])
-    assert set_by_wizard == passed & required
+    assert required <= passed
+    assert passed - required == {"FALLBACK_AUTH_TOKEN"}
 
 
 def test_repo_variable_is_the_one_the_caller_gates_on():

@@ -8,12 +8,16 @@
 #
 # Required env: FALLBACK_BASE_URL, FALLBACK_MODEL, FALLBACK_AUTH_TOKEN, REVIEW_DIR,
 # BASE_BRANCH, PR_NUMBER, GITHUB_REPOSITORY. Optional: REVIEWER_AGENT, MAX_DIFF_CHARS,
-# PR_TITLE, PR_BODY, GH_TOKEN.
+# PR_TITLE, PR_BODY.
 set -euo pipefail
 
 base="${FALLBACK_BASE_URL%/}"
 base="${base%/v1}"
 model="$FALLBACK_MODEL"
+if [[ ! "$model" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "fallback review: FALLBACK_MODEL must be a literal model handle" >&2
+    exit 1
+fi
 review_dir="$REVIEW_DIR"
 mkdir -p "$review_dir"
 
@@ -22,7 +26,8 @@ trap 'rm -rf "$work"' EXIT
 
 diff_file="$work/diff.txt"
 stat_file="$work/stat.txt"
-git diff --no-ext-diff --unified=10 "origin/${BASE_BRANCH}...HEAD" | head -c "${MAX_DIFF_CHARS:-120000}" > "$diff_file"
+git diff --no-ext-diff --unified=10 "origin/${BASE_BRANCH}...HEAD" > "$work/diff.full"
+head -c "${MAX_DIFF_CHARS:-120000}" "$work/diff.full" > "$diff_file"
 git diff --stat "origin/${BASE_BRANCH}...HEAD" > "$stat_file"
 
 export AGENT_FILE="${REVIEWER_AGENT:-}"

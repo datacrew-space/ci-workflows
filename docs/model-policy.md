@@ -38,10 +38,10 @@ Claude Code's gateway discovery filters `/v1/models` ids for "claude" or "anthro
 | Model | `claude-house` by default; set `fallback-model` for another handle |
 | Endpoint | Anthropic Messages API-compatible (`/v1/messages`); the public gateway must expose that route |
 | Advisor | None (the fallback model has no advisor tier) |
-| Sub-agents | `CLAUDE_CODE_SUBAGENT_MODEL: haiku`; the fallback model ignores it |
+| Sub-agents | None for the reviewer; the responder's fallback still uses `CLAUDE_CODE_SUBAGENT_MODEL: haiku`, which the fallback model ignores |
 | Trigger | Primary step fails AND the fallback health gate passes |
 | Health gate | `GET /v1/models` must list the requested model before attempting |
-| Auth | Optional `FALLBACK_AUTH_TOKEN` sent as `Authorization: Bearer`; the public gateway requires it |
+| Auth | Optional `FALLBACK_AUTH_TOKEN` sent as `x-api-key`; the public gateway requires it |
 
 Caller usage:
 
@@ -55,9 +55,13 @@ secrets:
   FALLBACK_AUTH_TOKEN: ${{ secrets.HOUSE_GATEWAY_TOKEN }}
 ```
 
-For a trusted LAN endpoint, omit `FALLBACK_AUTH_TOKEN`. The fallback runs the same prompt, tool
-permissions, and verdict-file contract as the primary step. Only the model and endpoint change. If
-the fallback also fails, the outcome is a tooling failure, reported on the PR.
+For a trusted LAN endpoint, omit `FALLBACK_AUTH_TOKEN`. The reviewer fallback is a single-shot
+`POST /v1/messages` call: it sends the PR diff and the reviewer rules, asks for a verdict, and writes
+the same `review.md` / `verdict` files as the primary step. It does not run Claude Code, so it has no
+tool permissions or sub-agents. The responder fallback keeps the `claude-code-action` shape because
+it must edit files and commit. If either fallback fails, the outcome is a tooling failure, reported
+on the PR.
 
-`tests/test_model_policy.py` exempts fallback steps (id ending in `-fallback`) from the Sonnet/Opus
-requirement and instead asserts they use `inputs.fallback-model` with no `--advisor`.
+`tests/test_model_policy.py` exempts `claude-code-action` fallback steps (id ending in `-fallback`)
+from the Sonnet/Opus requirement and instead asserts they use `inputs.fallback-model` with no
+`--advisor`.
