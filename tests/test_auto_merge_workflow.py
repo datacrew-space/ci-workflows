@@ -238,7 +238,11 @@ def test_an_app_token_is_opt_in_and_wired(doc):
 
 def test_infisical_app_credentials_are_read_from_the_exported_secret_names():
     """The Infisical action exports the configured secret names, not AUTOMERGE_APP_ID."""
-    mint = step(load(WORKFLOW), "Mint the auto-merge App token")
+    workflow = load(WORKFLOW)
+    inputs = workflow[True]["workflow_call"]["inputs"]
+    assert inputs["app-id-secret"]["default"] == "CI_REVIEW_RESPONDER_APP_ID"
+    assert inputs["app-private-key-secret"]["default"] == "CI_REVIEW_RESPONDER_PRIVATE_KEY"
+    mint = step(workflow, "Mint the auto-merge App token")
     assert mint["with"]["app-id"] == "${{ secrets.AUTOMERGE_APP_ID || env[inputs.app-id-secret] }}"
     assert mint["with"]["private-key"] == (
         "${{ secrets.AUTOMERGE_APP_PRIVATE_KEY || env[inputs.app-private-key-secret] }}"
