@@ -152,6 +152,13 @@ on:
           this endpoint with the same prompt and tool permissions.
         type: string
         default: ""
+      auto-merge-label:
+        description: >-
+          Label to add when the review approves and remove on any red outcome. Empty (default)
+          disables it. Pair with examples/auto-merge-caller.yml, and require `review-verdict` in
+          branch protection so the label can never merge a PR whose review is pending.
+        type: string
+        default: ""
     secrets:
       INFISICAL_CLIENT_ID:
         required: true
@@ -1348,6 +1355,7 @@ jobs:
           PUSHED: ${{ (needs.claude-review.outputs.outcome == 'changes-requested' && (inputs.push-runs-on == '' || inputs.push-runs-on == inputs.runs-on) && 'unconfigured') || needs.push.outputs.pushed || needs.respond.outputs.pushed || (needs.claude-review.outputs.outcome == 'changes-requested' && 'failed' || '') }}
           COUNT: ${{ needs.push.outputs.count }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AUTO_MERGE_LABEL: ${{ inputs.auto-merge-label }}
         run: |
           IFS='|' read -r state label ping message <<< \
             "$(bash "$TOOLING/scripts/review-report.sh" "$OUTCOME" "$ROUND" "$PUSHED" "$COUNT")"
@@ -1367,7 +1375,11 @@ jobs:
             gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/needs-human" > /dev/null
           fi
 
-          # 3. One new comment per run, so it lands right after this run's review and the timeline
+          # 3. Auto-merge intent follows the verdict: add on success, remove on any red state.
+          bash "$TOOLING/scripts/review-automerge-label.sh" "$REPO" "$PR_NUMBER" \
+            "$AUTO_MERGE_LABEL" "$state"
+
+          # 4. One new comment per run, so it lands right after this run's review and the timeline
           #    reads in workflow order. The @mention rides in it, only when the code needs your
           #    decision (never for a tooling failure).
           body="**Review loop**: \`${SHA:0:7}\` $message ([run]($RUN_URL))"
@@ -1392,6 +1404,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           CARRIED: ${{ needs.gate.outputs.carried }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AUTO_MERGE_LABEL: ${{ inputs.auto-merge-label }}
         run: |
           set -eu
           if ! [[ "$CARRIED" =~ ^[0-9a-f]{40}$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -1404,3 +1417,5 @@ jobs:
             -f description="${message:0:140}" -f target_url="$RUN_URL" > /dev/null
           body="**Review loop**: \`${SHA:0:7}\` $message ([run]($RUN_URL))"
           gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+          bash "$TOOLING/scripts/review-automerge-label.sh" "$REPO" "$PR_NUMBER" \
+            "$AUTO_MERGE_LABEL" success

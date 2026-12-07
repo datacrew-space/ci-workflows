@@ -6,6 +6,10 @@
 # python3, so the virtualenv is checked before PATH.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A native Windows Python cannot open an MSYS /c/... path.
+if command -v cygpath > /dev/null 2>&1; then
+  here=$(cygpath -w "$here")
+fi
 script="$1"
 shift
 py="${DOCS_HOOKS_PYTHON:-}"

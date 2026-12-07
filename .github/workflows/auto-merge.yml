@@ -32,6 +32,46 @@ on:
         description: "`squash`, `merge` or `rebase`"
         type: string
         default: squash
+      app-token:
+        description: >-
+          Mint a GitHub App installation token for the merge request. Use it when the merge must
+          emit normal push/pull_request events (release, deploy, post-merge CI): GitHub suppresses
+          those events for merges made with GITHUB_TOKEN. Default false keeps the old behaviour.
+        type: boolean
+        default: false
+      secret-source:
+        description: "`github` (AUTOMERGE_APP_ID/PRIVATE_KEY secrets) or `infisical`"
+        type: string
+        default: github
+      infisical-domain:
+        type: string
+        default: ""
+      infisical-project-slug:
+        type: string
+        default: ""
+      infisical-env-slug:
+        type: string
+        default: prod
+      infisical-github-path:
+        type: string
+        default: /github
+      app-id-secret:
+        description: Infisical secret name for the App id
+        type: string
+        default: CI_REVIEW_RESPONDER_APP_ID
+      app-private-key-secret:
+        description: Infisical secret name for the App private key
+        type: string
+        default: CI_REVIEW_RESPONDER_PRIVATE_KEY
+    secrets:
+      AUTOMERGE_APP_ID:
+        required: false
+      AUTOMERGE_APP_PRIVATE_KEY:
+        required: false
+      INFISICAL_CLIENT_ID:
+        required: false
+      INFISICAL_CLIENT_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -58,9 +98,46 @@ jobs:
           sparse-checkout: scripts/auto_merge.py
           persist-credentials: false
 
+      - name: Fetch the App id from Infisical
+        if: ${{ inputs.app-token && inputs.secret-source == 'infisical' }}
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: "universal"
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          domain: ${{ inputs.infisical-domain }}
+          project-slug: ${{ inputs.infisical-project-slug }}
+          env-slug: ${{ inputs.infisical-env-slug }}
+          secret-path: ${{ inputs.infisical-github-path }}
+          secret-name: ${{ inputs.app-id-secret }}
+
+      - name: Fetch the App private key from Infisical
+        if: ${{ inputs.app-token && inputs.secret-source == 'infisical' }}
+        uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+        with:
+          method: "universal"
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          domain: ${{ inputs.infisical-domain }}
+          project-slug: ${{ inputs.infisical-project-slug }}
+          env-slug: ${{ inputs.infisical-env-slug }}
+          secret-path: ${{ inputs.infisical-github-path }}
+          secret-name: ${{ inputs.app-private-key-secret }}
+
+      - name: Mint the auto-merge App token
+        id: app-token
+        if: ${{ inputs.app-token }}
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ secrets.AUTOMERGE_APP_ID || env.AUTOMERGE_APP_ID }}
+          private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY || env.AUTOMERGE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Reconcile auto-merge with the label
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AUTOMERGE_LABEL: ${{ inputs.label }}
