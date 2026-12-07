@@ -60,6 +60,10 @@ if [ ! -s "$bundle" ] || [ "$(wc -c < "$bundle")" -gt "$max_bytes" ]; then
 fi
 
 clean=$(mktemp -d) || refuse "cannot create a scratch repository"
+# On Windows, mktemp prints an MSYS path but native git needs a Windows one (same trap as with_env.sh).
+if command -v cygpath > /dev/null 2>&1; then
+  clean=$(cygpath -w "$clean")
+fi
 g() { git -C "$clean" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.pager=cat "$@"; }
 git init -q "$clean" || refuse "cannot init the scratch repository"
 g config user.name "ci-review-responder[bot]"

@@ -71,6 +71,7 @@ Updating every repository is then a one-line bump of the pinned SHA in each call
 | `reviewer-agent`, `responder-agent` | Agent prompt paths in the calling repository. They are read from the **base branch**, not from the PR (see design notes). If a file is not on the base yet, the generic template from `tooling-ref` is used, with a warning |
 | `allowed-bots` | Comma-separated logins of every other bot that opens or pushes PRs (see the lesson below). Letters, digits and `-` only; `*` is refused. Default empty |
 | `orchestrator-bot-login` | Login (no `[bot]`) of the review-orchestrator App; default `ci-review-orchestrator`. A finished `review-verdict` set by it on the PR head lets the review skip itself (see below) |
+| `auto-merge-label` | Opt-in label the report job adds when the review approves and removes on any red outcome (including a carried verdict). Empty by default. Pair it with `auto-merge-caller.yml` and require `review-verdict` in branch protection |
 
 ## One review per head
 
@@ -309,12 +310,22 @@ Two things to know before labelling anything:
 - **Warning: a merge made with the workflow token starts no `push` workflows.** GitHub withholds
   workflow runs for events caused by `GITHUB_TOKEN`, so release, deploy or post-merge CI that triggers on
   `push` to the base branch will not run for these merges. Do not rely on them for anything that must run
-  after a merge.
+  after a merge. Set `app-token: true` (and `secret-source: infisical`, or pass `AUTOMERGE_APP_ID` /
+  `AUTOMERGE_APP_PRIVATE_KEY`) so the merge request is made by a GitHub App and the resulting push emits
+  normal events. The App needs `contents: write` and `pull-requests: write`; the default Infisical names
+  are `CI_REVIEW_RESPONDER_APP_ID` and `CI_REVIEW_RESPONDER_PRIVATE_KEY` in `/github`.
 
 Then copy [`examples/auto-merge-caller.yml`](examples/auto-merge-caller.yml) and pin the SHA.
 
+**Review-driven labels.** To let the review loop arm auto-merge, set `auto-merge-label: automerge`
+on the review caller (see `examples/caller.yml`). The report job adds the label when the verdict is
+success (including a carried verdict) and removes it on any red outcome. The auto-merge caller then
+arms or disarms GitHub's native auto-merge. The label is intent only: branch protection must require
+`ci-ok` and `review-verdict`, or the label could merge a PR whose review is still pending.
+
 **Inputs.** `runs-on`, `tooling-ref`, `label` (default `automerge`), `merge-method` (`squash`, `merge` or
-`rebase`; default `squash`).
+`rebase`; default `squash`), `app-token` (default false), `secret-source` (`github` or `infisical`),
+the Infisical coordinates, `app-id-secret` and `app-private-key-secret`.
 
 **Security model.** `pull_request_target` runs the caller file from the default branch; the job checks out
 only this tooling repository and never the pull request. The job's token has `contents: write` and
