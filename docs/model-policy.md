@@ -29,12 +29,14 @@ Notes:
 
 When the primary Claude token is exhausted (usage limit or auth failure), the workflow retries once
 against another Anthropic Messages API-compatible endpoint. The fallback is opt-in via
-`fallback-base-url`; the model defaults to `house`, the DataCrew gateway handle.
+`fallback-base-url`; the model defaults to `claude-house`, the registry alias for the house model.
+Claude Code's gateway discovery filters `/v1/models` ids for "claude" or "anthropic", so the bare
+`house` handle is not selectable.
 
 | Property | Value |
 |---|---|
-| Model | `house` by default; set `fallback-model` for another handle |
-| Endpoint | Anthropic Messages API-compatible (`/v1/messages`) |
+| Model | `claude-house` by default; set `fallback-model` for another handle |
+| Endpoint | Anthropic Messages API-compatible (`/v1/messages`); the public gateway must expose that route |
 | Advisor | None (the fallback model has no advisor tier) |
 | Sub-agents | `CLAUDE_CODE_SUBAGENT_MODEL: haiku`; the fallback model ignores it |
 | Trigger | Primary step fails AND the fallback health gate passes |
@@ -47,7 +49,7 @@ Caller usage:
 uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@<sha>
 with:
   fallback-base-url: 'https://llm.datacrew.space'
-  fallback-model: house
+  fallback-model: claude-house
   # ... other inputs ...
 secrets:
   FALLBACK_AUTH_TOKEN: ${{ secrets.HOUSE_GATEWAY_TOKEN }}

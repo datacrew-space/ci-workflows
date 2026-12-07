@@ -154,10 +154,11 @@ on:
         default: ""
       fallback-model:
         description: >-
-          Model handle requested from the fallback endpoint. Defaults to `house`, the model alias
-          served by the DataCrew gateway; the health gate verifies it appears in /v1/models.
+          Model handle requested from the fallback endpoint. Defaults to `claude-house`, the registry
+          alias for the house model; Claude Code's gateway discovery only lists ids containing
+          "claude" or "anthropic", so `house` itself is not selectable.
         type: string
-        default: "house"
+        default: "claude-house"
       auto-merge-label:
         description: >-
           Label to add when the review approves and remove on any red outcome. Empty (default)
@@ -572,6 +573,9 @@ jobs:
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku
           ANTHROPIC_BASE_URL: ${{ inputs.fallback-base-url }}
+          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1"
+          CLAUDE_CODE_MAX_CONTEXT_TOKENS: "131072"
+          CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "1"
           ANTHROPIC_API_KEY: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
@@ -997,6 +1001,9 @@ jobs:
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku
           ANTHROPIC_BASE_URL: ${{ inputs.fallback-base-url }}
+          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1"
+          CLAUDE_CODE_MAX_CONTEXT_TOKENS: "131072"
+          CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "1"
           ANTHROPIC_API_KEY: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
         uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294

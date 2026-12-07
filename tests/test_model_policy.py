@@ -1,7 +1,7 @@
 """Every claude-code-action step runs Sonnet, with an Opus advisor and Haiku sub-agents (docs/model-policy.md).
 
 Fallback steps (id ending in `-fallback`) are exempt: they request the
-`inputs.fallback-model` handle (default `house`) from the configured endpoint with
+`inputs.fallback-model` handle (default `claude-house`) from the configured endpoint with
 `--permission-mode default` and no advisor. They must still set
 `CLAUDE_CODE_SUBAGENT_MODEL: haiku` and must NOT set
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.

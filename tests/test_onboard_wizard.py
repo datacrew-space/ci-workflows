@@ -67,12 +67,12 @@ def test_every_secret_the_workflow_fetches_is_covered_by_the_wizard():
 
 
 def test_repo_secrets_set_by_the_wizard_are_the_ones_the_workflow_requires():
-    required = set(ON["workflow_call"]["secrets"])
+    required = {name for name, spec in ON["workflow_call"]["secrets"].items() if spec.get("required")}
     set_by_wizard = set(re.findall(r"^\s*set_secret (\w+) ", stages_part(), re.M))
     assert set_by_wizard == required
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
     passed = set(caller["jobs"]["review"]["secrets"])
-    assert set_by_wizard == passed
+    assert set_by_wizard == passed & required
 
 
 def test_repo_variable_is_the_one_the_caller_gates_on():

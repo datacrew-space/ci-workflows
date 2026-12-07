@@ -48,7 +48,7 @@ jobs:
       # Claude quota/auth failures retry once on the house model. The gateway is reachable from
       # GitHub-hosted runners; the bearer token is a repository secret, never an input.
       fallback-base-url: 'https://llm.datacrew.space'
-      fallback-model: house
+      fallback-model: claude-house
       reviewer-agent: .agents/agents/code-reviewer.md
       responder-agent: .agents/agents/review-responder.md
       # Renovate opens the dependency PRs; without this the action refuses to run for it ("non-human

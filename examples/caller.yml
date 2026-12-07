@@ -53,7 +53,7 @@ jobs:
       # runs-on: '["self-hosted", "linux"]'   # JSON; default is "ubuntu-latest"
       # push-runs-on: '"ubuntu-latest"'       # JSON; unset disables the responder's push
       # fallback-base-url: 'https://llm.datacrew.space'  # retry once on house when Claude is exhausted
-      # fallback-model: house                           # model handle served by that endpoint
+      # fallback-model: claude-house                       # registry alias for house; Claude Code only lists claude/anthropic ids
     secrets:
       INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
       INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
