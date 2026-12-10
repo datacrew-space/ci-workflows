@@ -5,8 +5,8 @@ Context for agents and contributors working anywhere in the org. Words in **bold
 
 ## What belongs here
 
-The **datacrew-space org** owns DataCrew's public products: the **mdrag product family** and the
-crew-logger library.
+The **datacrew-space org** owns DataCrew's public products: the **mdrag product family**, the
+crew-logger library and claude-harness-wrapper.
 
 - **Every repository is public, from its first push.** There are no private repositories in the
   org. Creating one is publishing it.
@@ -15,8 +15,8 @@ crew-logger library.
   `example.com`.
 - **Every repository runs both public-repo guards** (secret scan and private-terms scan) in
   pre-commit and CI, permanently and blocking. See [`docs/guards.md`](../guards.md).
-- **Every repository passes the privacy checklist** before it is created. The checklist is not
-  written yet; until it is, no new org repository is created.
+- **Every repository passes the [privacy checklist](privacy-checklist.md)** before it is created,
+  with no waiver.
 
 ## The Home Repo pattern
 
@@ -45,8 +45,8 @@ candidate, possibly renamed. Until that is decided, org-wide context is seeded h
 
 ## Repositories
 
-Grouped by area. Planned repositories do not exist yet; each will be created from the template
-repository at a fresh v1 once it passes the privacy checklist.
+Grouped by area. Planned repositories do not exist yet; each will be created at a fresh v1 once it
+passes the privacy checklist, from the template repository where it belongs to the mdrag migration.
 
 **CI and scaffolding**
 - `ci-workflows`: reusable workflows (Claude code-review loop, public-repo guards). Exists.
@@ -67,6 +67,9 @@ repository at a fresh v1 once it passes the privacy checklist.
 
 **Libraries**
 - `crew-logger`: structured logging. Planned, the first repository to move (the rehearsal).
+
+**Agent tooling** (outside the mdrag migration, so the [roadmap](roadmap.md) phases do not apply)
+- `claude-harness-wrapper`: lets another agent harness use its owner's own Claude subscription. Planned.
 
 When the org home is chosen, this list becomes its "Other repos" section, one line per repository,
 each ending "Clone from `https://github.com/datacrew-space/<name>` if missing."
