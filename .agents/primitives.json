@@ -177,6 +177,13 @@
     },
     {
       "kind": "script",
+      "name": "check_runner_gate.py",
+      "path": "scripts/check_runner_gate.py",
+      "summary": "Test that a self-hosted runner's job-started hook refuses untrusted accounts in a public repository.",
+      "use": "run scripts/check_runner_gate.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "classify-claude-review.sh",
       "path": "scripts/classify-claude-review.sh",
       "summary": "Exit 0 and print the kind on stdout when the failure is a tooling failure; exit 1 for everything else (real review error, or no execution file).",
@@ -494,7 +501,7 @@
       "kind": "workflow",
       "name": "select-runner",
       "path": ".github/workflows/select-runner.yml",
-      "summary": "Select runner (reusable) - A reusable workflow that picks the runner for a run: the caller's self-hosted label when the repository is private and every account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise.",
+      "summary": "Select runner (reusable) - A reusable workflow that picks the runner for a run by account: the caller's self-hosted label when every account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise.",
       "use": "uses: <repo>/.github/workflows/select-runner.yml@<sha>"
     }
   ],

@@ -8,7 +8,8 @@ your own jobs and to the `runs-on` input of the shared workflows.
 
 Self-hosted is chosen only when **all** of these hold:
 
-1. the repository visibility is exactly `private` (public, internal and missing all give hosted);
+1. the repository is `private`, or it is `public` or `internal` and the variable `CI_RUNNER_GATE` is
+   `enforced` (missing or unknown visibility gives hosted);
 2. the caller supplied `trusted-runs-on`, a JSON string or a non-empty JSON list of strings;
 3. the event is `push`, `pull_request` or `workflow_dispatch`;
 4. `github.actor` and `github.triggering_actor` are both in `trusted-actors`;
@@ -49,7 +50,7 @@ local-runners:
   hubot: [self-hosted, linux, hubot-box]   # hubot registers a runner with this extra label
 ```
 
-- Self-hosted is chosen under the same rules as above (private repository, allowed event, actor and
+- Self-hosted is chosen under the same rules as above (visibility rule, allowed event, actor and
   triggering actor listed). The label is the **owner's**: the pull request author for a
   `pull_request` event, the actor otherwise. If `hubot` re-runs a pull request by `octocat`, it runs
   on `octocat`'s label.
@@ -74,9 +75,23 @@ Output `runs-on`: a JSON string or list, `"ubuntu-latest"` by default. Use it as
 `runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}` in your own jobs, and as
 `runs-on: ${{ needs.runner.outputs.runs-on }}` for a shared workflow input (they take JSON).
 
-The selector job runs on a GitHub-hosted machine and has `contents: read` only. Actor and pull request
+The selector job runs where the inputs would send the other jobs (hosted when the label or the trusted list
+comes only from `config.yaml`) and has `contents: read` only. Actor and pull request
 values reach the script through `env`, never by interpolation into a shell, and are never logged; the log
 shows only `hosted` or `self-hosted` and the name of the first condition that failed.
+
+## Public and internal repositories
+
+A fork's pull request carries its own workflow files, so the runner itself must refuse untrusted accounts,
+in its job-started hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`), before any step runs.
+
+1. Give every self-hosted runner the repository can reach such a hook, not only the ones with your label.
+2. Test each where it is deployed: `python scripts/check_runner_gate.py --trusted LOGIN -- HOOK`.
+   A hook that only logs fails.
+3. When all pass, an admin sets the repository or organization variable `CI_RUNNER_GATE` to `enforced`.
+
+The variable is a declaration; nothing verifies it for you. Remove it if a runner stops enforcing. Keep
+GitHub's approval requirement for fork pull request workflows on as well.
 
 ## Gate on the selector
 
@@ -89,8 +104,7 @@ selector leaves its dependents skipped, and a gate that only fails on `failure` 
 - **A workflow sees the account, not the token.** A trusted account's token used by someone else looks
   trusted.
 - **In a public repository a pull request can edit this check.** A pull request on `pull_request` runs the
-  caller file from its own branch, so it can change the inputs or drop the selector. This workflow does
-  not replace keeping self-hosted runners off public repositories: register them only for private
-  repositories, and never attach them to a runner group a public repository can use.
+  caller file from its own branch, so it can change the inputs or drop the selector. This workflow only
+  routes honest runs; see [Public and internal repositories](#public-and-internal-repositories).
 - The visibility comes from the event payload (`github.event.repository.visibility`). If a payload ever
   omits it, the answer is hosted.
