@@ -5,6 +5,7 @@ arrive through the environment, never through interpolation into a shell:
 
     EVENT_NAME, ACTOR, TRIGGERING_ACTOR, REPO_VISIBILITY, REPO, PR_AUTHOR, PR_HEAD_REPO,
     TRUSTED_RUNS_ON (a JSON string, or a non-empty JSON list of strings), TRUSTED_ACTORS (a JSON list),
+    RUNNER_GATE (the repository or organization variable CI_RUNNER_GATE),
     CONFIG_FILE (optional: path to the caller's config.yaml, read from the base commit)
 
 `TRUSTED_RUNS_ON` and `TRUSTED_ACTORS` win when the caller sets them. When one is empty, the same value is
@@ -23,7 +24,10 @@ answer is hosted. The parser is deliberately small: it accepts only this shape, 
 
 Self-hosted is chosen only when ALL hold:
 
-- the repository visibility is exactly `private` (public, internal and missing all fail);
+- the repository visibility is `private`, or it is `public` or `internal` AND the runner gate is declared
+  (RUNNER_GATE is `enforced`): the self-hosted runners themselves refuse untrusted accounts, which
+  scripts/check_runner_gate.py tests. This declaration is read from a variable only, never from a workflow
+  input or config.yaml. A missing or unknown visibility always fails;
 - the caller supplied a valid self-hosted label;
 - the event is `push`, `pull_request` or `workflow_dispatch`;
 - the actor and the triggering actor are both on the trusted list;
@@ -46,6 +50,7 @@ import sys
 
 HOSTED = '"ubuntu-latest"'
 EVENTS = frozenset({"push", "pull_request", "workflow_dispatch"})
+GATE_ENFORCED = "enforced"
 
 
 def _parse_label(raw: str) -> str | None:
@@ -218,6 +223,15 @@ def _parse_local(raw: str) -> dict[str, str] | None:
     return out
 
 
+def _visibility_refusal(repo_visibility: str, runner_gate: str) -> str | None:
+    """Why this repository may not use self-hosted runners, or None when it may."""
+    if repo_visibility == "private":
+        return None
+    if repo_visibility not in ("public", "internal"):
+        return "repository-visibility-unknown"
+    return None if runner_gate.casefold() == GATE_ENFORCED else "runner-gate-not-declared"
+
+
 def _decide_per_actor(
     *,
     event_name: str,
@@ -228,13 +242,15 @@ def _decide_per_actor(
     pr_author: str,
     pr_head_repo: str,
     local_runners: str,
+    runner_gate: str,
 ) -> tuple[str, str]:
     """Each listed account runs on its own label. The owner is the pull request author, else the actor."""
     labels = _parse_local(local_runners)
     if labels is None:
         return HOSTED, "no-valid-self-hosted-label"
-    if repo_visibility != "private":
-        return HOSTED, "repository-not-private"
+    refusal = _visibility_refusal(repo_visibility, runner_gate)
+    if refusal:
+        return HOSTED, refusal
     if event_name not in EVENTS:
         return HOSTED, "event-not-allowed"
     who = actor.strip().casefold()
@@ -265,6 +281,7 @@ def decide(
     trusted_runs_on: str,
     trusted_actors: str,
     local_runners: str = "",
+    runner_gate: str = "",
 ) -> tuple[str, str]:
     """(runs-on JSON, reason). The reason names the failed condition, or is `trusted`."""
     if local_runners.strip():
@@ -277,12 +294,14 @@ def decide(
             pr_author=pr_author,
             pr_head_repo=pr_head_repo,
             local_runners=local_runners,
+            runner_gate=runner_gate,
         )
     label = _parse_label(trusted_runs_on)
     if label is None:
         return HOSTED, "no-valid-self-hosted-label"
-    if repo_visibility != "private":
-        return HOSTED, "repository-not-private"
+    refusal = _visibility_refusal(repo_visibility, runner_gate)
+    if refusal:
+        return HOSTED, refusal
     if event_name not in EVENTS:
         return HOSTED, "event-not-allowed"
     trusted = _parse_trusted(trusted_actors)
@@ -317,6 +336,7 @@ def main() -> int:
         trusted_runs_on=runs_on,
         trusted_actors=actors,
         local_runners=local,
+        runner_gate=env("RUNNER_GATE", ""),
     )
     line = f"runs-on={answer}\n"
     target = env("GITHUB_OUTPUT")

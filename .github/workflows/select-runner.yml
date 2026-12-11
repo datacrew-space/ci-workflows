@@ -1,19 +1,22 @@
 name: Select runner (reusable)
 
-# A reusable workflow that picks the runner for a run: the caller's self-hosted label when the repository
-# is private and every account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise. The caller
-# passes the `runs-on` output to its own jobs (`fromJSON(needs.runner.outputs.runs-on)`) and to the shared
-# workflows' `runs-on` input. The decision is scripts/select_runner.py (tests/test_select_runner.py).
+# A reusable workflow that picks the runner for a run by account: the caller's self-hosted label when every
+# account involved is trusted, GitHub-hosted (`ubuntu-latest`) otherwise. A public or internal repository
+# also needs the variable CI_RUNNER_GATE set to `enforced`. The caller passes the `runs-on` output to its own
+# jobs (`fromJSON(needs.runner.outputs.runs-on)`) and to the shared workflows' `runs-on` input. The decision
+# is scripts/select_runner.py (tests/test_select_runner.py).
 #
 # The values for `trusted-runs-on` and `trusted-actors` may come from a `runners:` block in the caller's
 # config.yaml instead of from inputs; an input that is set wins. See docs/select-runner.md.
 #
-# A workflow sees which account acted, not which token it used. In a PUBLIC repository a pull request can
-# edit the caller file and so this check: it does not replace keeping self-hosted runners off public
-# repositories. See docs/select-runner.md.
+# This selector only routes honest runs. In a PUBLIC repository a pull request can edit the caller file and
+# so this check: the guard there is the runner itself, whose job-started hook must refuse untrusted accounts
+# (test it with scripts/check_runner_gate.py). CI_RUNNER_GATE=enforced is the owner's statement that every
+# self-hosted runner the repository can reach does that. See docs/select-runner.md.
 #
-# The selector job runs on a GitHub-hosted machine. Untrusted values (actor, pull request author and head)
-# reach the script only through `env`, and the script never prints them.
+# The selector job runs on the runner it is about to pick, from an expression over the inputs, because it
+# cannot read its own output. tests/test_select_runner.py holds that expression to the script. Untrusted
+# values (actor, pull request author and head) reach the script only through `env`, and it never prints them.
 
 on:
   workflow_call:
@@ -39,7 +42,22 @@ permissions: {}
 
 jobs:
   select:
-    runs-on: ubuntu-latest
+    # Same rule as the script, over the inputs alone: with the trusted list or label only in config.yaml,
+    # this job is hosted and the jobs after it are still routed by the script.
+    runs-on: >-
+      ${{ fromJSON(
+      inputs.trusted-runs-on != ''
+      && (github.event.repository.visibility == 'private'
+      || ((github.event.repository.visibility == 'public' || github.event.repository.visibility == 'internal')
+      && vars.CI_RUNNER_GATE == 'enforced'))
+      && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+      && contains(inputs.trusted-actors, format('"{0}"', github.actor))
+      && contains(inputs.trusted-actors, format('"{0}"', github.triggering_actor))
+      && (github.event_name != 'pull_request'
+      || (contains(inputs.trusted-actors, format('"{0}"', github.event.pull_request.user.login))
+      && github.event.pull_request.head.repo.full_name == github.repository))
+      && inputs.trusted-runs-on
+      || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: read # to check out the script from this tooling repository
@@ -74,6 +92,8 @@ jobs:
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+          # A variable of the caller repository or its organization; a pull request cannot change it.
+          RUNNER_GATE: ${{ vars.CI_RUNNER_GATE }}
           REPO: ${{ github.repository }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}

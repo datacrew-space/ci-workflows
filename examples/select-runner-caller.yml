@@ -1,9 +1,10 @@
 name: CI with runner selection
 
 # Copy to .github/workflows/ci.yml. Pin BOTH `uses:` refs and `tooling-ref` to the same commit SHA of
-# datacrew-space/ci-workflows. Self-hosted runners are chosen only for a private repository and trusted
-# accounts; see docs/select-runner.md. Keep self-hosted runners off public repositories regardless:
-# in a public repository a pull request can edit this file.
+# datacrew-space/ci-workflows. Self-hosted runners are chosen for trusted accounts; see
+# docs/select-runner.md. A public repository also needs the variable CI_RUNNER_GATE=enforced, and may have
+# self-hosted runners only if they refuse untrusted accounts themselves: a pull request there can edit this
+# file, so nothing written here protects the machine.
 
 on:
   pull_request:
@@ -50,12 +51,12 @@ jobs:
 
   # The single required status check. It needs the selector and fails unless the selector succeeded: a
   # skipped or failed selector must not let the gate pass. `if: always()` runs it even when a needed job
-  # failed. It runs on a hosted machine so it starts whatever the selector answers.
+  # failed. It runs where the selector decided, and hosted when the selector gave no answer.
   ci-ok:
     name: ci-ok
     needs: [runner, python-ci, own-job]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Fail unless the selector succeeded and nothing else failed

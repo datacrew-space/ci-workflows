@@ -1,4 +1,5 @@
-"""select-runner.yml picks self-hosted only for a private repository and trusted accounts.
+"""select-runner.yml picks self-hosted only for trusted accounts, and outside private repositories only
+when the runner gate is declared.
 
 The shipped script is run for real as a subprocess with the environment the workflow gives it. Each
 condition is broken on its own, so dropping any one of them from the script fails a test.
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -187,10 +189,9 @@ def test_it_is_a_reusable_workflow_with_the_documented_interface(doc):
     assert call["outputs"]["runs-on"]["value"] == "${{ jobs.select.outputs.runs-on }}"
 
 
-def test_the_selector_runs_hosted_with_minimal_permissions_and_a_timeout(doc):
+def test_the_selector_job_has_minimal_permissions_and_a_timeout(doc):
     assert doc["permissions"] == {}
     job = doc["jobs"]["select"]
-    assert job["runs-on"] == "ubuntu-latest"
     assert job["permissions"] == {"contents": "read"}
     assert job["timeout-minutes"] <= 10
     assert job["outputs"]["runs-on"] == "${{ steps.pick.outputs.runs-on }}"
@@ -225,15 +226,135 @@ def test_the_example_gates_ci_ok_on_the_selector_succeeding():
     assert jobs["own-job"]["runs-on"] == "${{ fromJSON(needs.runner.outputs.runs-on) }}"
     gate = jobs["ci-ok"]
     assert "runner" in gate["needs"] and gate["if"] == "always()"
+    assert gate["runs-on"] == "${{ fromJSON(needs.runner.outputs.runs-on || '\"ubuntu-latest\"') }}"
     step = gate["steps"][0]
     assert step["env"]["RUNNER_RESULT"] == "${{ needs.runner.result }}"
     assert '"$RUNNER_RESULT" != "success"' in step["run"]
 
 
-def test_the_docs_state_the_public_repository_limit():
-    text = (ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8")
+def test_the_docs_state_what_guards_a_public_repository():
+    text = " ".join((ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8").split())
     assert "public repository a pull request can edit this check" in text
-    assert "keeping self-hosted runners off public" in text
+    assert "the runner itself must refuse untrusted accounts" in text
+    assert "scripts/check_runner_gate.py" in text and "CI_RUNNER_GATE" in text
+
+
+# --- Public and internal repositories ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("visibility", ["public", "internal"])
+@pytest.mark.parametrize("base", [TRUSTED_PUSH, TRUSTED_PR], ids=["push", "pull_request"])
+def test_a_declared_runner_gate_lets_trusted_accounts_use_self_hosted(tmp_path, visibility, base):
+    env = {**base, "REPO_VISIBILITY": visibility, "RUNNER_GATE": "enforced"}
+    assert run(tmp_path, env)[0] == SELF
+
+
+@pytest.mark.parametrize("gate", ["", "audit", "true", "enforce", "enforced "])
+def test_without_the_exact_declaration_a_public_repository_is_hosted(tmp_path, gate):
+    answer, stdout = run(tmp_path, {**TRUSTED_PUSH, "REPO_VISIBILITY": "public", "RUNNER_GATE": gate})
+    assert answer == HOSTED and "runner-gate-not-declared" in stdout
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"ACTOR": "someone-else"},
+        {"TRIGGERING_ACTOR": "someone-else"},
+        {"PR_AUTHOR": "someone-else"},
+        {"PR_HEAD_REPO": "someone-else/repo"},
+        {"EVENT_NAME": "pull_request_target"},
+        {"REPO_VISIBILITY": ""},
+    ],
+)
+def test_the_declaration_does_not_widen_who_is_trusted(tmp_path, override):
+    env = {**TRUSTED_PR, "REPO_VISIBILITY": "public", "RUNNER_GATE": "enforced", **override}
+    assert run(tmp_path, env)[0] == HOSTED
+
+
+def test_config_yaml_cannot_declare_the_runner_gate(tmp_path):
+    text = "runners:\n  self-hosted: [a]\n  trusted-actors: [trusted-user]\n  runner-gate: enforced\n"
+    assert run(tmp_path, with_config(tmp_path, text, REPO_VISIBILITY="public"))[0] == HOSTED
+
+
+def test_the_declaration_comes_from_a_variable_never_from_an_input(doc):
+    pick = next(s for s in doc["jobs"]["select"]["steps"] if s.get("id") == "pick")
+    assert pick["env"]["RUNNER_GATE"] == "${{ vars.CI_RUNNER_GATE }}"
+    assert not any("gate" in name for name in doc[True]["workflow_call"]["inputs"])
+
+
+# --- The selector job's own runner ---------------------------------------------------------------------
+
+
+class Text(str):
+    """A string that compares as GitHub expressions do: without regard to case."""
+
+    def __eq__(self, other):
+        return self.casefold() == str(other).casefold()
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = str.__hash__
+
+
+def evaluate(expression: str, env: dict[str, str]) -> str:
+    """Evaluate the selector job's `runs-on` expression for the environment the script would get.
+
+    Only the operators and functions that expression uses. `&&` and `||` return an operand, and string
+    literals in the expression are compared case-insensitively too, because the context values are.
+    """
+    values = {
+        "inputs.trusted-runs-on": env.get("TRUSTED_RUNS_ON", ""),
+        "inputs.trusted-actors": env.get("TRUSTED_ACTORS", "[]"),
+        "github.event.repository.visibility": env.get("REPO_VISIBILITY", ""),
+        "github.event.pull_request.user.login": env.get("PR_AUTHOR", ""),
+        "github.event.pull_request.head.repo.full_name": env.get("PR_HEAD_REPO", ""),
+        "github.event_name": env.get("EVENT_NAME", ""),
+        "github.triggering_actor": env.get("TRIGGERING_ACTOR", ""),
+        "github.actor": env.get("ACTOR", ""),
+        "github.repository": env.get("REPO", ""),
+        "vars.CI_RUNNER_GATE": env.get("RUNNER_GATE", ""),
+    }
+    body = " ".join(expression.split())
+    assert body.startswith("${{ fromJSON(") and body.endswith(") }}")
+    body = body[len("${{ fromJSON(") : -len(") }}")]
+    for name in sorted(values, key=len, reverse=True):
+        body = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.-])", f"V[{name!r}]", body)
+    body = body.replace("&&", " and ").replace("||", " or ")
+    scope = {
+        "__builtins__": {},
+        "V": {key: Text(value) for key, value in values.items()},
+        "contains": lambda haystack, needle: needle.casefold() in haystack.casefold(),
+        "format": lambda template, value: Text(template.replace("{0}", value)),
+    }
+    return eval(body, scope)  # noqa: S307 - the expression is this repository's own workflow file
+
+
+PARITY = {
+    "trusted push": TRUSTED_PUSH,
+    "trusted pull request": TRUSTED_PR,
+    "other case": {**TRUSTED_PR, "ACTOR": "Trusted-User", "PR_HEAD_REPO": "Org/Repo"},
+    "manual run": {**TRUSTED_PUSH, "EVENT_NAME": "workflow_dispatch"},
+    "public gated": {**TRUSTED_PR, "REPO_VISIBILITY": "public", "RUNNER_GATE": "enforced"},
+    "internal gated": {**TRUSTED_PUSH, "REPO_VISIBILITY": "internal", "RUNNER_GATE": "enforced"},
+    "public ungated": {**TRUSTED_PR, "REPO_VISIBILITY": "public"},
+    "public audit": {**TRUSTED_PR, "REPO_VISIBILITY": "public", "RUNNER_GATE": "audit"},
+    "unknown visibility": {**TRUSTED_PUSH, "REPO_VISIBILITY": "", "RUNNER_GATE": "enforced"},
+    "no label": {**TRUSTED_PUSH, "TRUSTED_RUNS_ON": ""},
+    "no trusted list": {**TRUSTED_PUSH, "TRUSTED_ACTORS": "[]"},
+    "other event": {**TRUSTED_PUSH, "EVENT_NAME": "pull_request_target"},
+    "other actor": {**TRUSTED_PUSH, "ACTOR": "someone-else"},
+    "part of a login": {**TRUSTED_PUSH, "ACTOR": "trusted", "TRIGGERING_ACTOR": "trusted"},
+    "re-run by another": {**TRUSTED_PUSH, "TRIGGERING_ACTOR": "someone-else"},
+    "other author": {**TRUSTED_PR, "PR_AUTHOR": "someone-else"},
+    "fork": {**TRUSTED_PR, "PR_HEAD_REPO": "someone-else/repo"},
+}
+
+
+@pytest.mark.parametrize("case", sorted(PARITY))
+def test_the_selector_job_runs_where_the_script_sends_the_other_jobs(tmp_path, doc, case):
+    answer = run(tmp_path, PARITY[case])[0]
+    assert json.loads(evaluate(doc["jobs"]["select"]["runs-on"], PARITY[case])) == json.loads(answer)
 
 
 # --- config.yaml ---------------------------------------------------------------------------------------
