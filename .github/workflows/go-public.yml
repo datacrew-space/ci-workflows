@@ -169,10 +169,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GO_PUBLIC_READ_TOKEN || github.token }}
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           REPOSITORY: ${{ github.repository }}
+          RUNNER_GATE: ${{ vars.CI_RUNNER_GATE }}
           TOOLING: ${{ runner.temp }}/ci-tooling
         run: |
           python -I "$TOOLING/scripts/check_public_readiness.py" \
-            --tree "$GITHUB_WORKSPACE" \
+            --tree "$GITHUB_WORKSPACE" --runner-gate "$RUNNER_GATE" \
             --settings "$REPOSITORY" \
             --environment "$REPOSITORY" \
             --issues "$REPOSITORY"

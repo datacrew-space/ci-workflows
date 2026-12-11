@@ -162,6 +162,58 @@ def test_self_hosted_runner_on_tag_push_only_is_allowed(tmp_path):
     assert r.returncode == 0, r.stdout
 
 
+SHA = "a" * 40
+SHARED = "datacrew-space/ci-workflows/.github/workflows"
+ROUTED = (
+    "on:\n  pull_request:\njobs:\n"
+    f"  runner:\n    uses: {SHARED}/select-runner.yml@{SHA}\n"
+    f"  python:\n    needs: runner\n    uses: {SHARED}/python-ci.yml@{SHA}\n"
+    "    with:\n      runs-on: ${{ needs.runner.outputs.runs-on }}\n"
+    "  own:\n    needs: [runner]\n    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}\n"
+    + STEPS
+    + "  ci-ok:\n    needs: [runner, python, own]\n"
+    "    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on || '\"ubuntu-latest\"') }}\n" + STEPS
+)
+
+
+def test_jobs_routed_by_the_selector_pass_only_with_the_runner_gate(tmp_path):
+    tree = str(make_tree(tmp_path, workflow=ROUTED))
+    without = run("--tree", tree)
+    assert without.returncode == 1 and "FAIL runner-not-github-hosted" in without.stdout
+    gated = run("--tree", tree, "--runner-gate", "enforced")
+    assert gated.returncode == 0, gated.stdout
+    assert "WARN runner-gate-declared" in gated.stdout
+
+
+@pytest.mark.parametrize("value", ["", "audit", "true"])
+def test_only_the_exact_value_declares_the_runner_gate(tmp_path, value):
+    r = run("--tree", str(make_tree(tmp_path, workflow=ROUTED)), "--runner-gate", value)
+    assert r.returncode == 1
+
+
+@pytest.mark.parametrize("case", sorted(OUTSIDER_CASES))
+def test_the_runner_gate_does_not_allow_a_job_that_skips_the_selector(tmp_path, case):
+    trigger, body = OUTSIDER_CASES[case]
+    r = run("--tree", str(make_tree(tmp_path, workflow=wf_job(trigger, body))), "--runner-gate", "enforced")
+    assert r.returncode == 1, r.stdout
+    assert "FAIL runner-not-github-hosted" in r.stdout
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (f"select-runner.yml@{SHA}", "select-runner.yml@main"),
+        (f"{SHARED}/select-runner.yml", "o/r/.github/workflows/select-runner.yml"),
+        ("    needs: [runner]\n", ""),
+        ("      runs-on: ${{ needs.runner.outputs.runs-on }}", "      runs-on: '\"self-hosted\"'"),
+    ],
+)
+def test_the_runner_gate_accepts_only_the_pinned_selector_and_its_output(tmp_path, old, new):
+    assert old in ROUTED
+    r = run("--tree", str(make_tree(tmp_path, workflow=ROUTED.replace(old, new))), "--runner-gate", "enforced")
+    assert r.returncode == 1, r.stdout
+
+
 def test_tree_with_a_token_fails_without_printing_it(tmp_path):
     make_tree(tmp_path)
     token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2"
