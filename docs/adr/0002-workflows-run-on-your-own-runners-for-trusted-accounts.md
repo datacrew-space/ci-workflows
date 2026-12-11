@@ -98,3 +98,18 @@ or reviewed, so the repository stays on its old pin.
 
 The accepted risk: the code of a new dependency version runs on the organisation's runners before
 anyone has reviewed the pull request.
+
+## Addendum (2026-12-16)
+
+The owner changed rules 1 and 3: the rule is by account, in public repositories as well as private ones.
+Trusted accounts use the self-hosted runners and everyone else GitHub-hosted, whatever the visibility.
+
+- In a public or internal repository, `select-runner.yml` answers self-hosted only when the variable
+  `CI_RUNNER_GATE` is `enforced`, as well as the other conditions of rule 1. Unknown visibility is hosted.
+- A pull request can edit its own workflow, so no check in a workflow protects the runner. The runner's
+  job-started hook must refuse untrusted accounts itself. `scripts/check_runner_gate.py` tests a hook against
+  synthetic events; a hook that only logs fails. The owner sets the variable only after every self-hosted
+  runner the repository can reach passes.
+- Rule 5 is unchanged: the selector job runs on the caller's pool only for a private repository and is hosted
+  otherwise.
+- Do not register a self-hosted runner for a public repository whose hook does not enforce.

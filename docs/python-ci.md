@@ -140,8 +140,9 @@ would not run at all, so the required `ci-ok` never reports and the pull request
 example billing is blocked), a job that cannot start looks like a red or stuck check, not a test
 failure. Set a repository variable, for example `CI_RUNS_ON` to `["self-hosted","linux"]`, and pass
 `runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}`, as the scaffold does. The value is JSON, so a
-single label needs its quotes. Do not point a **public** repository at a self-hosted runner: a pull
-request from a fork could run code on it. A job that died at setup did not pass.
+single label needs its quotes. In a **public** repository pass the selector's output instead, and set the
+variable `CI_RUNNER_GATE` only when the runner itself refuses untrusted accounts (see
+[select-runner.md](select-runner.md)): a pull request from a fork could otherwise run code on it. A job that died at setup did not pass.
 
 ## Pin to a commit SHA
 
