@@ -22,7 +22,8 @@ creates the tag and the GitHub release. The repository's own build, publish or d
    opens or updates the release PR with the changelog and the version
    files changed.
 3. Merging the release PR is the release decision. The same workflow, on that push, creates the tag
-   and the GitHub release and sets its outputs.
+   and the GitHub release and sets its outputs. If the repository curates its changelog (see
+   [Writing the changelog](#writing-the-changelog)), this is also the last moment to do it.
 4. Jobs that `need` the release job and check `release-created` run next: build, contract check,
    publish, deploy.
 
@@ -143,6 +144,65 @@ The secret is optional on purpose. Without it the action falls back to `GITHUB_T
 The workflow accepts only `push`, `workflow_dispatch` and `schedule` runs, so the token is not exposed
 to fork pull requests (a fork's `pull_request` run gets no repository secrets, and the workflow also
 refuses that event and every other one).
+
+## Writing the changelog
+
+release-please's changelog is mechanical: it groups commit subjects under headings like "Features" and
+"Bug Fixes," and it never renders commit body prose into it (only a `BREAKING CHANGE` footer gets
+special handling). It has no notion of a spec or a user story, so left alone the changelog is
+code-centric ("what we did"), not outcome-centric ("what you can now do"). A repository may layer the
+following convention on top of `release.yml` by discipline alone, in how commits are written and how
+the release PR is curated; it changes nothing about the workflow or about release-please's own
+mechanics.
+
+1. **Cite the user story in the commit body.** If the work was planned against a spec's numbered story
+   list, carry that citation into the commit that lands on `main`, as a trailing line:
+
+   ```
+   fix: skip polling a Feed once it is paused
+
+   Story 6 (my-api#121): a paused Feed is not polled.
+   ```
+
+   release-please does not surface this line by itself; it exists so that whoever curates the release
+   PR (next) can find which commits satisfy which story. Put it in the commit body, not only the PR
+   description — on squash merge, GitHub keeps the commit body only when the repository's squash
+   default is "Pull request title and description." With "Pull request title only," the citation never
+   reaches `main`.
+2. **Curate the release PR body right before merging it, and not before.** This is the one deliberate
+   checkpoint staged release already gives you. The GitHub Release's notes are taken from the merged
+   release PR body, so editing that body is what changes what gets published. Lead with one line per
+   cited story, in outcome language pulled from the spec ("You can now register a Feed through the API
+   without a PR"); list a commit that cites no story under a plain "Also" heading; then demote
+   release-please's own Features/Bug Fixes list to a "Changes" section underneath, for anyone who wants
+   the code-level detail. Curate last: release-please rewrites the release PR's branch and body whenever
+   a later commit on `main` changes the notes, which overwrites any earlier curation.
+3. **Never invent a story a commit doesn't cite.** An uncited commit stays under "Also"; it does not get
+   forced into an invented outcome line.
+
+For example, release-please might generate:
+
+```
+### Features
+* add Feed pause endpoint (#120)
+### Bug Fixes
+* skip polling a paused Feed (#121)
+```
+
+Curated before merge, with only `#121`'s commit carrying a story citation:
+
+```
+Story 6: a paused Feed is not polled.
+
+## Also
+* add Feed pause endpoint (#120)
+
+## Changes
+### Features
+* add Feed pause endpoint (#120)
+### Bug Fixes
+* skip polling a paused Feed (#121)
+```
 
 ## Python with uv
 
