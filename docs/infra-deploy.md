@@ -10,7 +10,7 @@ merge to main -> CI (ci-ok green) -> promote -> deploy branch + tag -> host depl
 
 ## What the reusable workflow does
 
-[`infra-promote.yml`](../.github/workflows/infra-promote.yml) runs as a job of the repository's own CI,
+[`continuous-deployment.yml`](../.github/workflows/continuous-deployment.yml) runs as a job of the repository's own CI,
 after the aggregate check. It:
 
 1. verifies the required check (default `ci-ok`) is green on that exact commit, through the API;
@@ -43,7 +43,7 @@ a rollback is a deliberate, logged human action on the protected branch, not som
 
 ## Set up a repository
 
-1. Add the `promote` job from [`examples/infra-promote-caller.yml`](../examples/infra-promote-caller.yml)
+1. Add the `promote` job from [`examples/continuous-deployment-caller.yml`](../examples/continuous-deployment-caller.yml)
    to the repository's CI, pinning both refs to one reviewed commit SHA. Try it once with `dry-run: true`.
 2. Protect `deploy`: no force-push, no deletion, and restrict who may push it. If the protection cannot be
    bypassed by `GITHUB_TOKEN`, create a token that may push it and pass it as `PROMOTE_TOKEN`

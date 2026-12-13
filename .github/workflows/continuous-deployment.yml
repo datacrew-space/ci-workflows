@@ -1,4 +1,4 @@
-name: Infra promote (reusable)
+name: Continuous deployment (reusable)
 
 # Promotes a green commit on the main branch to the deploy branch, and tags the promotion. It does
 # not deploy: a host-side deployer follows the deploy branch. Infrastructure repositories do not use
@@ -6,7 +6,7 @@ name: Infra promote (reusable)
 # and moving the deploy branch back to an earlier tag is the rollback.
 #
 # Call it as a job of the repository's own CI workflow, after the required aggregate check
-# (see examples/infra-promote-caller.yml).
+# (see examples/continuous-deployment-caller.yml).
 #
 # Safety:
 #   * The commit must already be on the main branch, and the deploy branch only moves forward
@@ -87,7 +87,7 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 15
     concurrency:
-      group: infra-promote-${{ github.repository }}-${{ inputs.deploy-branch }}
+      group: continuous-deployment-${{ github.repository }}-${{ inputs.deploy-branch }}
       cancel-in-progress: false
     outputs:
       result: ${{ steps.promote.outputs.result }}

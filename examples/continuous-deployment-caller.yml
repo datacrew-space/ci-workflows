@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: write
       checks: read
-    uses: datacrew-space/ci-workflows/.github/workflows/infra-promote.yml@<COMMIT_SHA>
+    uses: datacrew-space/ci-workflows/.github/workflows/continuous-deployment.yml@<COMMIT_SHA>
     with:
       tooling-ref: <COMMIT_SHA>
       # runs-on: '["self-hosted", "linux"]'   # JSON. Needed when hosted runners are not available.
