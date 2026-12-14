@@ -23,7 +23,8 @@ Each phase finishes before the next starts, except where noted.
    - The private-terms denylist and scanner, kept outside the org.
    - Both **public-repo guards** on this repository, which is already public. (The guard scripts
      and reusable workflow exist; see [`docs/guards.md`](../guards.md).)
-   - The written **privacy checklist** every org repository passes before its first push.
+   - The written [**privacy checklist**](privacy-checklist.md) every org repository passes before it
+     is created.
 2. **Credential hygiene.** Every repository's full history is scanned before it moves, findings
    are reported by name and path only, and any credential found is **rotated** before the
    repository's v1 is created.

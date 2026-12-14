@@ -70,4 +70,7 @@ Not covered, which is why step 5 exists:
 
 ## Related
 
+A repository that moves into the org as a new repository follows the
+[privacy checklist](../../docs/org/privacy-checklist.md) instead of this flip.
+
 [docs/guards.md](../../docs/guards.md), [configure-repo-ci](../configure-repo-ci/SKILL.md).
