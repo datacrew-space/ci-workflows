@@ -429,6 +429,13 @@
     },
     {
       "kind": "workflow",
+      "name": "continuous-deployment",
+      "path": ".github/workflows/continuous-deployment.yml",
+      "summary": "Continuous deployment (reusable) - Promotes a green commit on the main branch to the deploy branch, and tags the promotion.",
+      "use": "uses: <repo>/.github/workflows/continuous-deployment.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
       "name": "dispatch-ready-issues",
       "path": ".github/workflows/dispatch-ready-issues.yml",
       "summary": "Dispatch ready issues (reusable) - A reusable workflow: the half of an agentic factory that STARTS the work.",
@@ -447,13 +454,6 @@
       "path": ".github/workflows/guards.yml",
       "summary": "Public-repo guards (reusable) - Stops private information (private names, personal emails, tokens) from landing in a public repository.",
       "use": "uses: <repo>/.github/workflows/guards.yml@<sha>"
-    },
-    {
-      "kind": "workflow",
-      "name": "infra-promote",
-      "path": ".github/workflows/infra-promote.yml",
-      "summary": "Infra promote (reusable) - Promotes a green commit on the main branch to the deploy branch, and tags the promotion.",
-      "use": "uses: <repo>/.github/workflows/infra-promote.yml@<sha>"
     },
     {
       "kind": "workflow",

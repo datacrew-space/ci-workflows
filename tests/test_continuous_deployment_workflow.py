@@ -1,4 +1,4 @@
-"""Structure of the infra-promote reusable workflow and its caller example.
+"""Structure of the continuous-deployment reusable workflow and its caller example.
 
 Assertions compare whole parsed values, not substrings, so a flipped clause fails a test.
 """
@@ -9,8 +9,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-WF = ROOT / ".github" / "workflows" / "infra-promote.yml"
-CALLER = ROOT / "examples" / "infra-promote-caller.yml"
+WF = ROOT / ".github" / "workflows" / "continuous-deployment.yml"
+CALLER = ROOT / "examples" / "continuous-deployment-caller.yml"
 
 
 def load(path: Path) -> dict:
@@ -57,7 +57,7 @@ def test_runner_comes_from_the_json_input():
 
 def test_promotions_are_serialised_and_never_cancelled():
     assert JOB["concurrency"] == {
-        "group": "infra-promote-${{ github.repository }}-${{ inputs.deploy-branch }}",
+        "group": "continuous-deployment-${{ github.repository }}-${{ inputs.deploy-branch }}",
         "cancel-in-progress": False,
     }
 
@@ -145,5 +145,5 @@ def test_caller_example_runs_only_after_ci_ok_on_a_main_push():
     assert job["needs"] == "ci-ok"
     assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     assert job["permissions"] == {"contents": "write", "checks": "read"}
-    assert job["uses"].startswith("datacrew-space/ci-workflows/.github/workflows/infra-promote.yml@")
+    assert job["uses"].startswith("datacrew-space/ci-workflows/.github/workflows/continuous-deployment.yml@")
     assert job["with"]["tooling-ref"] == "<COMMIT_SHA>"

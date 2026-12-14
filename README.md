@@ -8,7 +8,7 @@ See [Factory pieces](#factory-pieces) for the rest.
 Also here: the public-repo **guards** ([docs/guards.md](docs/guards.md)), **Python CI for uv
 projects**, a reusable lint and test workflow plus base pre-commit and ruff configs
 ([docs/python-ci.md](docs/python-ci.md), scaffold in [`examples/python-uv-repo/`](examples/python-uv-repo)),
-and **infra-promote**, which promotes a green commit to a `deploy` branch
+and **continuous-deployment**, which promotes a green commit to a `deploy` branch
 ([docs/infra-deploy.md](docs/infra-deploy.md)).
 
 A shared **Renovate preset** bumps a consumer's `uses`, `tooling-ref` and pre-commit `rev` pins to one commit
