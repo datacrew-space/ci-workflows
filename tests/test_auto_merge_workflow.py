@@ -266,8 +266,8 @@ def test_the_example_caller_has_no_job_level_if_that_could_skip_a_run():
     assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
 
 
-def test_the_readme_states_the_setting_and_every_consequence():
-    section = (ROOT / "README.md").read_text(encoding="utf-8").split("### Label-gated auto-merge", 1)[1]
+def test_the_docs_state_the_setting_and_every_consequence():
+    section = (ROOT / "docs" / "factory-pieces.md").read_text(encoding="utf-8").split("### Label-gated auto-merge", 1)[1]
     section = " ".join(section.split("\n### ", 1)[0].split())
     assert "Allow auto-merge" in section
     assert "refuses" in section and "fails" in section  # the reason it must be on first
