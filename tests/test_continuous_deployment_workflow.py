@@ -31,8 +31,9 @@ def step(name: str) -> dict:
 def test_inputs_and_defaults():
     inputs = CALL["inputs"]
     assert inputs["tooling-ref"]["required"] is True
+    assert inputs["runs-on"]["required"] is True
+    assert "default" not in inputs["runs-on"], "no hosted default (ADR 0002, rule 4)"
     assert {k: v["default"] for k, v in inputs.items() if "default" in v} == {
-        "runs-on": '"ubuntu-latest"',
         "main-branch": "main",
         "deploy-branch": "deploy",
         "tag-prefix": "deploy/",
@@ -40,6 +41,11 @@ def test_inputs_and_defaults():
         "sha": "",
         "dry-run": False,
     }
+
+
+def test_the_example_caller_passes_runs_on():
+    job = load(CALLER)["jobs"]["promote"]
+    assert job["with"]["runs-on"] == "${{ vars.CI_RUNS_ON }}"
 
 
 def test_the_only_secret_is_an_optional_promote_token():

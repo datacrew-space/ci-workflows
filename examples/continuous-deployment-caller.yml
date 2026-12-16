@@ -17,7 +17,7 @@ jobs:
     uses: datacrew-space/ci-workflows/.github/workflows/continuous-deployment.yml@<COMMIT_SHA>
     with:
       tooling-ref: <COMMIT_SHA>
-      # runs-on: '["self-hosted", "linux"]'   # JSON. Needed when hosted runners are not available.
+      runs-on: ${{ vars.CI_RUNS_ON }}   # required, JSON, e.g. '["self-hosted","linux"]'; no hosted default
       # required-check: ci-ok
       # deploy-branch: deploy
       # tag-prefix: deploy/
