@@ -51,6 +51,21 @@ not start, and that is the intended result.
    [`docs/release.md`](../release.md).
 5. **The runner choice also runs on your own runners.** Selecting the runner must not itself need a
    hosted machine. Otherwise every run of a repository without hosted minutes stops before it starts.
+6. **Agent dispatch is trusted work only when a trusted account caused it.**
+   [`ready-when-green.yml`](../../.github/workflows/ready-when-green.yml) and
+   [`dispatch-ready-issues.yml`](../../.github/workflows/dispatch-ready-issues.yml) start agents that
+   write code, so an untrusted account must never be able to set them off. They start from
+   `workflow_run`, `pull_request_target`, `schedule` or `issues` events, which rule 1 does not list,
+   and they count as trusted work under these conditions:
+   - for an `issues` event, the account that applied the ready label is trusted;
+   - for a pull request event or a `workflow_run` it causes, the pull request's author and the
+     triggering actor are trusted, and its head branch is in the same repository;
+   - for a `schedule`, the run acts only on issues whose ready label a trusted account applied, and on
+     pull requests a trusted account opened.
+
+   The trusted list is the one rule 2 describes, read from the default branch. When these conditions
+   hold, the jobs run on your own runners. When they do not, the workflow dispatches nothing. It does
+   not fall back to a hosted runner, because the risk is the agent run, not the machine.
 
 ## Consequences
 
@@ -64,7 +79,6 @@ not start, and that is the intended result.
   - Callers that pass a hosted label literally (for example a `review-off-notice` job, or a hosted
     `runs-on` given to `ready-when-green.yml` or `dispatch-ready-issues.yml`) should pass the
     repository variable instead, where the job is trusted work.
-- **Open question for the owner.** `ready-when-green.yml` and `dispatch-ready-issues.yml` start from
-  `workflow_run`, `pull_request_target`, `schedule` or `issues` events. Rule 1 does not list those, so
-  without hosted minutes they do not run. Whether they count as trusted work, and under which
-  conditions, is open. Until the owner decides, they stay as they are.
+  - `ready-when-green.yml` and `dispatch-ready-issues.yml` do not yet check who applied the label or
+    opened the pull request. They need the rule 6 check before they dispatch, and a test showing that
+    a label applied by an untrusted account starts nothing.
