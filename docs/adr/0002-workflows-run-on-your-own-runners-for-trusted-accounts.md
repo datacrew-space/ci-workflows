@@ -1,0 +1,70 @@
+---
+status: accepted
+---
+
+# Workflows run on your own runners, and only for trusted accounts
+
+An adopting organisation may run its CI on its own machines because GitHub-hosted minutes are
+unavailable, capped or unwanted. Agents that meet a job routed to a GitHub-hosted runner, which then
+never starts, read it as a fault and try to fix it: they move it onto a self-hosted label or widen
+the trusted list. Usually that job was hosted on purpose. We decide that **every job a trusted account
+causes in a private repository runs on the organisation's own runners**, CD and release included,
+and that **everything else is hosted by design**. If hosted minutes are unavailable, such a run does
+not start, and that is the intended result.
+
+## Decision
+
+1. **Trusted work runs on your own runners.** A job runs self-hosted when the rule in
+   [`docs/select-runner.md`](../select-runner.md) holds:
+   - the repository is private;
+   - the event is `push`, `pull_request` or `workflow_dispatch`;
+   - the actor and the triggering actor are both trusted accounts;
+   - for a pull request, its author is trusted and its head branch is in the same repository.
+
+   The runner comes from a repository variable (`CI_RUNS_ON`, or a pool-specific one such as a
+   Docker-capable pool), never from a label written into a workflow. A workflow that hard-codes a
+   GitHub-hosted label for such a job is a bug.
+2. **Trust is by account, not by token.** A workflow sees which account acted, not which credential
+   it used. "Recognised" means the account is on the trusted list, which is read from the base commit
+   so that a pull request cannot add its own author.
+3. **Everything else is hosted, by design.** This covers:
+   - public repositories;
+   - untrusted actors and forks;
+   - re-runs by someone untrusted;
+   - other events.
+
+   If hosted minutes are unavailable, these runs do not start. Do not "fix" that by adding a
+   self-hosted label, widening `trusted-actors`, or registering a self-hosted runner for a public
+   repository. Each of these runs code you did not review on your own machine. A change to who may
+   use the runners is a decision for the owner, recorded as an addendum here.
+4. **CD and release run on your own runners too.** They are trusted work by construction:
+   - [`release.yml`](../../.github/workflows/release.yml) refuses any event but `push`,
+     `workflow_dispatch` and `schedule`, and has no hosted fallback;
+   - the publish and deploy-record jobs that follow it run in the same run, gated on
+     `release-created` (issues 125 and 136);
+   - [`continuous-deployment.yml`](../../.github/workflows/continuous-deployment.yml) runs as a job of
+     the caller's CI on `main`.
+
+   Callers pass their own pool. Jobs that build images use a pool with a Docker daemon. Deploying is
+   pull-based: a deployer on the host follows the deploy branch or the release record, so no runner
+   needs a route into production. See [`docs/infra-deploy.md`](../infra-deploy.md) and
+   [`docs/release.md`](../release.md).
+5. **The runner choice also runs on your own runners.** Selecting the runner must not itself need a
+   hosted machine. Otherwise every run of a repository without hosted minutes stops before it starts.
+
+## Consequences
+
+- An agent that finds a hosted job not starting first checks it against rule 3. If the job is
+  hosted by design, it reports that and stops; it does not move the job.
+- Follow-ups:
+  - `select-runner.yml` runs its own `select` job on `ubuntu-latest`, so its callers need a hosted
+    machine before anything else starts. It should run where rule 5 says.
+  - `continuous-deployment.yml` defaults `runs-on` to `"ubuntu-latest"`. It should require the input,
+    with no hosted default, as `release.yml` does.
+  - Callers that pass a hosted label literally (for example a `review-off-notice` job, or a hosted
+    `runs-on` given to `ready-when-green.yml` or `dispatch-ready-issues.yml`) should pass the
+    repository variable instead, where the job is trusted work.
+- **Open question for the owner.** `ready-when-green.yml` and `dispatch-ready-issues.yml` start from
+  `workflow_run`, `pull_request_target`, `schedule` or `issues` events. Rule 1 does not list those, so
+  without hosted minutes they do not run. Whether they count as trusted work, and under which
+  conditions, is open. Until the owner decides, they stay as they are.
