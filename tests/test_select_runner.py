@@ -187,10 +187,9 @@ def test_it_is_a_reusable_workflow_with_the_documented_interface(doc):
     assert call["outputs"]["runs-on"]["value"] == "${{ jobs.select.outputs.runs-on }}"
 
 
-def test_the_selector_runs_hosted_with_minimal_permissions_and_a_timeout(doc):
+def test_the_selector_has_minimal_permissions_and_a_timeout(doc):
     assert doc["permissions"] == {}
     job = doc["jobs"]["select"]
-    assert job["runs-on"] == "ubuntu-latest"
     assert job["permissions"] == {"contents": "read"}
     assert job["timeout-minutes"] <= 10
     assert job["outputs"]["runs-on"] == "${{ steps.pick.outputs.runs-on }}"
@@ -216,6 +215,22 @@ def test_the_script_is_checked_out_from_tooling_ref_not_the_caller(doc):
 def test_the_repository_visibility_is_exact_in_the_env(doc):
     pick = next(s for s in doc["jobs"]["select"]["steps"] if s.get("id") == "pick")
     assert pick["env"]["REPO_VISIBILITY"] == "${{ github.event.repository.visibility }}"
+
+
+def test_the_selector_job_runs_on_the_callers_pool_only_for_a_private_repository(doc):
+    call = (doc.get("on") or doc.get(True))["workflow_call"]
+    assert call["inputs"]["select-runs-on"]["default"] == ""
+    expr = doc["jobs"]["select"]["runs-on"]
+    assert "github.event.repository.private" in expr
+    assert "inputs.select-runs-on != ''" in expr
+    assert "fromJSON(inputs.select-runs-on)" in expr
+    # the hosted fallback is the last operand, so a public repository or an empty input lands on it
+    assert expr.rstrip(" }").endswith("|| 'ubuntu-latest'")
+
+
+def test_the_example_passes_the_pool_to_the_selector():
+    jobs = yaml.safe_load(CALLER.read_text(encoding="utf-8"))["jobs"]
+    assert jobs["runner"]["with"]["select-runs-on"] == "${{ vars.CI_RUNS_ON }}"
 
 
 def test_the_example_gates_ci_ok_on_the_selector_succeeding():
