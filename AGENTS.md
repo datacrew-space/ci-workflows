@@ -57,6 +57,10 @@ Specific to this repository:
   [`docs/guards.md`](docs/guards.md). Never weaken one to make a change pass. Rules, hooks and the CI gate are in
   [`docs/guards.md`](docs/guards.md).
 - Never force-push, never push to `main`, never merge your own PR.
+- Where workflows run: trusted work in private repositories runs on the adopter's own runners, CD and
+  release included, and everything else is GitHub-hosted by design. A hosted job that never starts is
+  often intended: check [ADR 0002](docs/adr/0002-workflows-run-on-your-own-runners-for-trusted-accounts.md)
+  before moving it onto a self-hosted label.
 
 ## Agent skills
 

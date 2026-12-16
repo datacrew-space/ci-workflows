@@ -4,6 +4,9 @@
 self-hosted machines; everything else uses GitHub-hosted `ubuntu-latest`. Pass its `runs-on` output to
 your own jobs and to the `runs-on` input of the shared workflows.
 
+Why the rule is what it is, and why a hosted run that never starts is often intended:
+[ADR 0002](adr/0002-workflows-run-on-your-own-runners-for-trusted-accounts.md).
+
 ## Rule
 
 Self-hosted is chosen only when **all** of these hold:
