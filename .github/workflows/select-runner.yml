@@ -12,8 +12,11 @@ name: Select runner (reusable)
 # edit the caller file and so this check: it does not replace keeping self-hosted runners off public
 # repositories. See docs/select-runner.md.
 #
-# The selector job runs on a GitHub-hosted machine. Untrusted values (actor, pull request author and head)
-# reach the script only through `env`, and the script never prints them.
+# The selector job runs on the caller's own pool (`select-runs-on`) only when the repository is private
+# (ADR 0002, rules 3 and 5); a public repository always gets `ubuntu-latest`, whatever the input says. This
+# is safe because the job runs only code from this tooling repository at a pinned ref, plus config.yaml
+# from the BASE commit. Untrusted values (actor, pull request author and head) reach the script only
+# through `env`, and the script never prints them.
 
 on:
   workflow_call:
@@ -26,6 +29,10 @@ on:
         description: JSON array of GitHub logins allowed to use self-hosted runners (case-insensitive). `[]` means the config.yaml value
         type: string
         default: '[]'
+      select-runs-on:
+        description: 'JSON `runs-on` value for the selector job itself, e.g. the repository variable CI_RUNS_ON. Used only when the repository is private; a public repository always uses ubuntu-latest. Empty means ubuntu-latest'
+        type: string
+        default: ''
       tooling-ref:
         description: Ref (use a commit SHA) of this repository to take the script from
         type: string
@@ -39,7 +46,8 @@ permissions: {}
 
 jobs:
   select:
-    runs-on: ubuntu-latest
+    # Own pool only for a private repository with a non-empty input; hosted in every other case (rule 3).
+    runs-on: ${{ (github.event.repository.private && inputs.select-runs-on != '') && fromJSON(inputs.select-runs-on) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read # to check out the script from this tooling repository

@@ -71,13 +71,18 @@ local-runners:
 |---|---|---|
 | `trusted-runs-on` | `''` | JSON `runs-on` for self-hosted runs, for example `'["self-hosted","linux"]'`. Empty means the `config.yaml` value, else always hosted |
 | `trusted-actors` | `'[]'` | JSON array of logins, for example `'["trusted-user"]'`. `[]` means the `config.yaml` value |
+| `select-runs-on` | `''` | JSON `runs-on` for the selector job itself, for example `${{ vars.CI_RUNS_ON }}`. Used only when the repository is private; empty or a public repository means `ubuntu-latest` |
 | `tooling-ref` | `main` | Commit SHA of this repository to take `scripts/select_runner.py` from |
 
 Output `runs-on`: a JSON string or list, `"ubuntu-latest"` by default. Use it as
 `runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}` in your own jobs, and as
 `runs-on: ${{ needs.runner.outputs.runs-on }}` for a shared workflow input (they take JSON).
 
-The selector job runs on a GitHub-hosted machine and has `contents: read` only. Actor and pull request
+The selector job has `contents: read` only. It runs on the caller's own pool when the caller passes
+`select-runs-on: ${{ vars.CI_RUNS_ON }}` and the repository is private (ADR 0002, rule 5), so a repository
+without hosted minutes still starts. In a public repository it stays on `ubuntu-latest` whatever the input
+says (rule 3). That is safe because the job runs only code from this repository at the pinned `tooling-ref`
+plus `config.yaml` from the base commit. Actor and pull request
 values reach the script through `env`, never by interpolation into a shell, and are never logged; the log
 shows only `hosted` or `self-hosted` and the name of the first condition that failed.
 
