@@ -1,4 +1,5 @@
-"""select-runner.yml picks self-hosted only for a private repository and trusted accounts.
+"""select-runner.yml picks self-hosted only for trusted accounts, and outside private repositories only
+when the runner gate is declared.
 
 The shipped script is run for real as a subprocess with the environment the workflow gives it. Each
 condition is broken on its own, so dropping any one of them from the script fails a test.
@@ -240,15 +241,60 @@ def test_the_example_gates_ci_ok_on_the_selector_succeeding():
     assert jobs["own-job"]["runs-on"] == "${{ fromJSON(needs.runner.outputs.runs-on) }}"
     gate = jobs["ci-ok"]
     assert "runner" in gate["needs"] and gate["if"] == "always()"
+    assert gate["runs-on"] == "${{ fromJSON(needs.runner.outputs.runs-on || '\"ubuntu-latest\"') }}"
     step = gate["steps"][0]
     assert step["env"]["RUNNER_RESULT"] == "${{ needs.runner.result }}"
     assert '"$RUNNER_RESULT" != "success"' in step["run"]
 
 
-def test_the_docs_state_the_public_repository_limit():
-    text = (ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8")
+def test_the_docs_state_what_guards_a_public_repository():
+    text = " ".join((ROOT / "docs" / "select-runner.md").read_text(encoding="utf-8").split())
     assert "public repository a pull request can edit this check" in text
-    assert "keeping self-hosted runners off public" in text
+    assert "the runner itself must refuse untrusted accounts" in text
+    assert "scripts/check_runner_gate.py" in text and "CI_RUNNER_GATE" in text
+
+
+# --- Public and internal repositories ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("visibility", ["public", "internal"])
+@pytest.mark.parametrize("base", [TRUSTED_PUSH, TRUSTED_PR], ids=["push", "pull_request"])
+def test_a_declared_runner_gate_lets_trusted_accounts_use_self_hosted(tmp_path, visibility, base):
+    env = {**base, "REPO_VISIBILITY": visibility, "RUNNER_GATE": "enforced"}
+    assert run(tmp_path, env)[0] == SELF
+
+
+@pytest.mark.parametrize("gate", ["", "audit", "true", "enforce", "enforced "])
+def test_without_the_exact_declaration_a_public_repository_is_hosted(tmp_path, gate):
+    answer, stdout = run(tmp_path, {**TRUSTED_PUSH, "REPO_VISIBILITY": "public", "RUNNER_GATE": gate})
+    assert answer == HOSTED and "runner-gate-not-declared" in stdout
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"ACTOR": "someone-else"},
+        {"TRIGGERING_ACTOR": "someone-else"},
+        {"PR_AUTHOR": "someone-else"},
+        {"PR_HEAD_REPO": "someone-else/repo"},
+        {"EVENT_NAME": "pull_request_target"},
+        {"REPO_VISIBILITY": ""},
+    ],
+)
+def test_the_declaration_does_not_widen_who_is_trusted(tmp_path, override):
+    env = {**TRUSTED_PR, "REPO_VISIBILITY": "public", "RUNNER_GATE": "enforced", **override}
+    assert run(tmp_path, env)[0] == HOSTED
+
+
+def test_config_yaml_cannot_declare_the_runner_gate(tmp_path):
+    text = "runners:\n  self-hosted: [a]\n  trusted-actors: [trusted-user]\n  runner-gate: enforced\n"
+    assert run(tmp_path, with_config(tmp_path, text, REPO_VISIBILITY="public"))[0] == HOSTED
+
+
+def test_the_declaration_comes_from_a_variable_never_from_an_input(doc):
+    pick = next(s for s in doc["jobs"]["select"]["steps"] if s.get("id") == "pick")
+    assert pick["env"]["RUNNER_GATE"] == "${{ vars.CI_RUNNER_GATE }}"
+    assert not any("gate" in name for name in doc[True]["workflow_call"]["inputs"])
 
 
 # --- config.yaml ---------------------------------------------------------------------------------------

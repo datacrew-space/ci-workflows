@@ -61,5 +61,5 @@ CI (see the "public tooling repository" row in
 - **A rerun is not a test of a workflow fix**: it reuses the original workflow file. A human-triggered
   event is not a test of a bot-path fix.
 - **Public repo**: no internal names, hosts, emails or account names anywhere, including PR text and
-  logs; run the guards. Self-hosted runners never serve a public repo.
+  logs; run the guards. A self-hosted runner serves a public repo only through the selector, with `CI_RUNNER_GATE` set by the owner.
 - **Never merge your own PR**, never bypass a red required check, never `--no-verify`.
