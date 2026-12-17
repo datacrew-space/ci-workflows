@@ -49,8 +49,9 @@ a rollback is a deliberate, logged human action on the protected branch, not som
    bypassed by `GITHUB_TOKEN`, create a token that may push it and pass it as `PROMOTE_TOKEN`
    (a repository secret, passed by name; `secrets: inherit` does not cross owners).
 3. Make the deployer follow `deploy`, never `main`, and deploy only from a dedicated checkout nobody edits.
-4. Without hosted runner minutes (a private repository on an account whose Actions billing is blocked),
-   pass your own runner pool: `runs-on: '["self-hosted", "linux"]'`. The promote job needs no container
+4. `runs-on` is required and has no hosted default (ADR 0002, rule 4). Pass your own runner pool, normally
+   the repository variable: `runs-on: ${{ vars.CI_RUNS_ON }}` (a JSON string such as
+   `["self-hosted","linux"]`). An unset variable fails the run. The promote job needs no container
    engine access, so a sandboxed runner is enough.
 
 A private repository on a personal account can call this workflow: a public repository's reusable

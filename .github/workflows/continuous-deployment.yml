@@ -23,6 +23,10 @@ name: Continuous deployment (reusable)
 # the GITHUB_TOKEN cannot bypass, pass a fine-grained token or a GitHub App token with contents:write.
 # The caller must grant `contents: write` and `checks: read` to this job either way.
 #
+# Runner: `runs-on` is required and has no GitHub-hosted default (ADR 0002, rule 4). Callers pass the
+# repository variable, e.g. `runs-on: ${{ vars.CI_RUNS_ON }}`. An unset variable fails the run visibly
+# instead of moving the promotion to a runner it was not meant for.
+#
 # CI logs of a public repository are public; this workflow prints only shas, branch and tag names.
 
 on:
@@ -33,9 +37,11 @@ on:
         type: string
         required: true
       runs-on:
-        description: JSON runner label. A repository without hosted-runner minutes passes its own pool.
+        description: >-
+          Runner as a JSON string: a label or an array of labels, e.g. '["self-hosted","linux"]'.
+          Required: pass the repository variable CI_RUNS_ON. There is no hosted default.
         type: string
-        default: '"ubuntu-latest"'
+        required: true
       main-branch:
         description: Branch a promoted commit must already be on.
         type: string
