@@ -645,6 +645,20 @@ def test_the_caller_gate_is_on_unless_the_variable_is_false(path):
     assert gate == REVIEW_GATE
 
 
+def test_this_public_repository_uses_its_own_runners_only_for_trusted_actors():
+    """The self-hosted trust gate refuses a bot on a public repository, so Renovate PRs went unreviewed (#175)."""
+    root = Path(__file__).resolve().parents[1]
+    review = yaml.safe_load((root / ".github/workflows/review.yml").read_text(encoding="utf-8"))["jobs"]["review"]
+    trusted = "contains(fromJSON(vars.CI_TRUSTED_ACTORS || '[]'), github.{})"
+    assert review["with"]["runs-on"] == (
+        "${{ "
+        + trusted.format("actor")
+        + " && "
+        + trusted.format("triggering_actor")
+        + """ && vars.CI_RUNS_ON || '"ubuntu-latest"' }}"""
+    )
+
+
 # ---- an empty Infisical input fails early and by name (issue #77) ------------------------------------
 
 CHECK_STEP = "Check the secret store settings"
