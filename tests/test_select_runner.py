@@ -109,6 +109,47 @@ def test_each_failing_condition_alone_gives_hosted(tmp_path, env):
     assert run(tmp_path, env)[0] == HOSTED
 
 
+RENOVATE_PR = {
+    **TRUSTED_PR,
+    "ACTOR": "renovate[bot]",
+    "TRIGGERING_ACTOR": "renovate[bot]",
+    "PR_AUTHOR": "renovate[bot]",
+}
+
+
+def test_a_renovate_pull_request_is_self_hosted_without_being_listed(tmp_path):
+    assert run(tmp_path, RENOVATE_PR)[0] == SELF
+
+
+def test_a_trusted_account_can_rerun_a_renovate_pull_request(tmp_path):
+    assert run(tmp_path, {**RENOVATE_PR, "TRIGGERING_ACTOR": "trusted-user"})[0] == SELF
+
+
+def test_renovate_is_trusted_when_the_list_comes_from_config(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text("runners:\n  self-hosted: [self-hosted, linux]\n  trusted-actors: [octocat]\n", encoding="utf-8")
+    env = {**RENOVATE_PR, "TRUSTED_RUNS_ON": "", "TRUSTED_ACTORS": "[]", "CONFIG_FILE": str(config)}
+    assert run(tmp_path, env)[0] == SELF
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"REPO_VISIBILITY": "public"},
+        {"PR_HEAD_REPO": "fork/repo"},
+        {"EVENT_NAME": "pull_request_target"},
+        {"TRIGGERING_ACTOR": "stranger"},
+        {"PR_AUTHOR": "stranger"},
+        {"TRUSTED_ACTORS": "[]"},
+        {"ACTOR": "renovate", "TRIGGERING_ACTOR": "renovate", "PR_AUTHOR": "renovate"},
+        {"ACTOR": "other[bot]", "TRIGGERING_ACTOR": "other[bot]", "PR_AUTHOR": "other[bot]"},
+    ],
+    ids=["public", "fork", "event", "rerun-by-stranger", "author", "no-trusted-list", "user-login", "other-bot"],
+)
+def test_renovate_trust_does_not_relax_any_other_condition(tmp_path, change):
+    assert run(tmp_path, {**RENOVATE_PR, **change})[0] == HOSTED
+
+
 def test_an_untrusted_pr_author_does_not_matter_for_a_push(tmp_path):
     # PR fields apply only to the pull_request event.
     assert run(tmp_path, {**TRUSTED_PUSH, "PR_AUTHOR": "outsider", "PR_HEAD_REPO": "x/y"})[0] == SELF

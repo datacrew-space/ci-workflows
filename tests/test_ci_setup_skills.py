@@ -121,3 +121,9 @@ def test_the_skills_tell_agents_never_to_handle_secret_values():
 def test_the_skills_name_the_reviewer_and_say_claude_is_its_model():
     body = text(SET_UP)
     assert "`ci-code-reviewer` is the reviewer" in body and "Claude is the model" in body
+
+
+def test_set_up_turns_renovate_on_with_the_shared_preset():
+    row = next(line for line in text(SET_UP).splitlines() if "**Turn Renovate on**" in line)
+    assert "docs/renovate.md#use-it" in row
+    assert "## Use it" in text(ROOT / "docs" / "renovate.md")
