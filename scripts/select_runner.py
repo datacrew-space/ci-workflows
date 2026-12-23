@@ -29,6 +29,9 @@ Self-hosted is chosen only when ALL hold:
 - the actor and the triggering actor are both on the trusted list;
 - for a pull request: its author is on the list and its head repository is the base repository.
 
+`renovate[bot]` is on every non-empty trusted list, so a caller does not name it. The `local-runners:` form
+gives each account its own label, and Renovate has none, so there it stays hosted.
+
 Anything else, including missing or malformed input, gives `"ubuntu-latest"`. Accounts compare
 case-insensitively, as GitHub logins do. Actor and pull request values are never printed: the only
 output is the answer and the name of the first failed condition.
@@ -46,6 +49,8 @@ import sys
 
 HOSTED = '"ubuntu-latest"'
 EVENTS = frozenset({"push", "pull_request", "workflow_dispatch"})
+# The Renovate App: every repository takes its version bumps from it (ADR 0002, addendum 2026-12-23).
+ALWAYS_TRUSTED = frozenset({"renovate[bot]"})
 
 
 def _parse_label(raw: str) -> str | None:
@@ -286,6 +291,8 @@ def decide(
     if event_name not in EVENTS:
         return HOSTED, "event-not-allowed"
     trusted = _parse_trusted(trusted_actors)
+    if trusted:
+        trusted |= ALWAYS_TRUSTED
     if not actor.strip() or actor.strip().casefold() not in trusted:
         return HOSTED, "actor-not-trusted"
     if not triggering_actor.strip() or triggering_actor.strip().casefold() not in trusted:

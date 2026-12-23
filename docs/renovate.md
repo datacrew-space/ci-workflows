@@ -26,7 +26,8 @@ In the consumer's `renovate.json`:
 ```
 
 Renovate must be installed on the consumer repository (that is a repository or organisation setting, not
-part of this preset). The preset reads `.github/workflows/*.yml` and `.pre-commit-config.yaml`.
+part of this preset). In a private repository the runner selector already trusts Renovate; see
+[select-runner.md](select-runner.md). The preset reads `.github/workflows/*.yml` and `.pre-commit-config.yaml`.
 
 ## What it does
 

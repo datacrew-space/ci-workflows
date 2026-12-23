@@ -82,3 +82,19 @@ not start, and that is the intended result.
   - `ready-when-green.yml` and `dispatch-ready-issues.yml` do not yet check who applied the label or
     opened the pull request. They need the rule 6 check before they dispatch, and a test showing that
     a label applied by an untrusted account starts nothing.
+
+## Addendum (2026-12-23, Renovate is a trusted account)
+
+The owner decided that Renovate is an approved account in every repository, because Renovate is how a
+repository receives new versions of these workflows. Without this, its pull requests in a private
+repository go to a hosted machine (rule 3). Where hosted minutes are unavailable they are never checked
+or reviewed, so the repository stays on its old pin.
+
+- `scripts/select_runner.py` adds `renovate[bot]` to every non-empty trusted list. A caller does not name it.
+- Every other condition of rule 1 still holds: a private repository, an allowed event, a trusted account
+  for a re-run, and a head branch in the same repository. Public repositories stay hosted.
+- The `local-runners:` form is unchanged. It gives each account its own label, and Renovate has none.
+- A caller with its own hand-written trust check must add `renovate[bot]` itself, or use the selector.
+
+The accepted risk: the code of a new dependency version runs on the organisation's runners before
+anyone has reviewed the pull request.

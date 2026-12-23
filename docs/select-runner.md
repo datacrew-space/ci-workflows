@@ -21,6 +21,10 @@ Anything else, including malformed JSON or a missing value, gives `"ubuntu-lates
 case-insensitively. A re-run by someone else changes `triggering_actor`, so an outsider re-running a
 trusted run is hosted.
 
+`renovate[bot]` counts as trusted whenever your trusted list is not empty, so you do not list it (ADR 0002,
+addendum 2026-12-23). The other conditions still apply to it. It has no label of its own, so under
+`local-runners:` its pull requests are hosted.
+
 ## Set it in config.yaml
 
 Instead of passing inputs in the workflow file, put the same two values in your repository's
