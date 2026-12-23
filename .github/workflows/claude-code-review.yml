@@ -139,7 +139,7 @@ on:
       allowed-bots:
         description: >-
           Comma-separated logins (no `[bot]`) of EVERY other bot that opens, pushes or marks ready PRs in the
-          calling repository, e.g. the issue dispatcher's app and the app behind ready-when-green. The review responder is always allowed. A bot not
+          calling repository, e.g. the issue dispatcher's app and the app behind ready-when-green. The review responder and `renovate` are always allowed. A bot not
           listed makes the review action refuse to start. Never `*`.
         type: string
         default: ""
@@ -508,7 +508,7 @@ jobs:
           # The responder's push re-triggers this workflow as a bot actor; the action refuses bot
           # actors unless they are listed here. Rounds are capped by the event sender: the review
           # after a responder push is round 2, the last (see the `verdict` step).
-          allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
+          allowed_bots: ${{ inputs.allowed-bots && format('{0},renovate,{1}', inputs.responder-bot-login, inputs.allowed-bots) || format('{0},renovate', inputs.responder-bot-login) }}
           # Read-only tools plus the gh/git calls a review needs, and writes ONLY under REVIEW_DIR.
           # The git rules have no `*`: Claude Code reads a rule without `*` as one exact command,
           # while `git diff:*` admitted `--output=FILE` and `git fetch:*` admitted `--upload-pack=CMD`
@@ -918,7 +918,7 @@ jobs:
           bot_id: ${{ inputs.responder-bot-id }}
           # Same list as the reviewer step: a bot-opened PR (e.g. the issue dispatcher's) triggers
           # this job as that bot, and the action refuses unlisted bot actors. Pinned by a test.
-          allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
+          allowed_bots: ${{ inputs.allowed-bots && format('{0},renovate,{1}', inputs.responder-bot-login, inputs.allowed-bots) || format('{0},renovate', inputs.responder-bot-login) }}
           # Edit and commit locally, read the PR. It runs NOTHING of the repository's: no pytest,
           # pre-commit or uvx (each executes code the PR author wrote, as root, on a runner whose
           # container layer outlives the job). CI runs the checks on the pushed commits. It cannot
@@ -1011,7 +1011,7 @@ jobs:
           github_token: ${{ steps.agent-token.outputs.token }}
           bot_name: ${{ format('{0}[bot]', inputs.responder-bot-login) }}
           bot_id: ${{ inputs.responder-bot-id }}
-          allowed_bots: ${{ inputs.allowed-bots && format('{0},{1}', inputs.responder-bot-login, inputs.allowed-bots) || inputs.responder-bot-login }}
+          allowed_bots: ${{ inputs.allowed-bots && format('{0},renovate,{1}', inputs.responder-bot-login, inputs.allowed-bots) || format('{0},renovate', inputs.responder-bot-login) }}
           claude_args: >-
             --model ${{ inputs.fallback-model }} --permission-mode default
             --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"

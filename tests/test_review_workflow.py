@@ -43,6 +43,34 @@ def test_review_step_accepts_the_responder_as_a_bot_actor(jobs):
     assert ON_INPUTS["responder-bot-login"]["default"] == "ci-review-responder"
 
 
+def allowed_bots_for(expression: str, responder: str, extra: str) -> set[str]:
+    """Evaluate the one shape of GitHub expression the workflow uses for its bot list."""
+    match = re.fullmatch(
+        r"\$\{\{ inputs\.allowed-bots && format\('([^']+)', inputs\.responder-bot-login, inputs\.allowed-bots\)"
+        r" \|\| format\('([^']+)', inputs\.responder-bot-login\) \}\}",
+        expression,
+    )
+    assert match, f"unexpected allowed_bots expression: {expression}"
+    with_extra, without_extra = match.groups()
+    return set((with_extra if extra else without_extra).format(responder, extra).split(","))
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ("", {"ci-review-responder", "renovate"}),
+        ("my-dispatcher", {"ci-review-responder", "renovate", "my-dispatcher"}),
+    ],
+)
+def test_renovate_is_always_allowed_and_an_unlisted_bot_is_not(jobs, extra, expected):
+    """Every consumer gets pin bumps from Renovate, so no caller should have to remember to list it."""
+    expression = step(jobs["claude-review"], "claude-review")["with"]["allowed_bots"]
+    allowed = allowed_bots_for(expression, "ci-review-responder", extra)
+    assert allowed == expected
+    assert "some-other-bot" not in allowed
+    assert "*" not in allowed
+
+
 def test_every_claude_code_action_step_allows_the_same_bots(jobs):
     """The responder runs on the same PR, so the same bot actor triggers it (issue #100).
 
