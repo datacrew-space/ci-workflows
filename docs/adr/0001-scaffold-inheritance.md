@@ -166,3 +166,42 @@ Settles the open question in the find-upstream addendum: where the hooks run fro
 - **Everything else is advisory and offline.** The new-file note and the session digest only add
   context. Any error, a missing lock, a missing `scripts/find_upstream.py` or malformed input makes a
   hook exit 0 with no output, so no hook can break a session or an edit.
+
+## Addendum (2026-12-23, why `sync` and not Copier)
+
+Records the reasons behind *Engine*, which lists Copier's limits but not what the owner asked for.
+The decision does not change.
+
+**What the owner asked for (2026-12-04).** The question came up because a child's copy of an agent
+prompt was newer than its parent's. The requirements were:
+
+1. Text flows one way, from parent to child. Two-way adoption is confusing.
+2. A child does not overwrite the parent's text without being asked whether the change should go
+   upstream and reach every child.
+3. The check runs at commit time, on every file that comes from the parent.
+4. A child loads the parent's text and adds its own changes below it.
+5. It can be applied to many repositories that already hold hand-made copies.
+
+Requirements 2, 3 and 4 decide it. Copier merges a new template version into a child. It does not
+know which lines the parent owns, does not object when a child edits them, and has no base-plus-addendum
+file. The lock, the commit check and `promote` are needed with or without Copier, and `sync` moves the
+pin that they read.
+
+**Where the evaluation disagreed.** The evaluation recommended Copier for seeding *and* for updating
+seeded files, with the layering, the drift check and `promote` built by hand. This ADR narrowed that to
+seeding new children, to avoid a second record beside the lock. The owner accepted the narrower version.
+
+**What is known now that was not known then.**
+
+- `sync` and `promote` are not built yet (#129). Until they are, nothing moves a layered file's pin.
+- Renovate has a `copier` manager, so an update can arrive as a pull request without a tool of ours.
+  This was tested with Copier alone (9.19.2, in throwaway repositories), not through hosted Renovate.
+- Adopting an existing copy worked with a hand-written `.copier-answers.yml`. It is still a workaround,
+  but a smaller obstacle than *Engine* suggests.
+- A workflow pin written literally in the template conflicts once the child has moved its own pin. A pin
+  stored as a Copier answer merged cleanly.
+
+**What stays open.** Seeded files (caller workflows, shared config) are copied once and then not updated
+by anything. Renovate moves the pins inside them, but a new input, permission or trigger does not
+arrive. Whether Copier updates those files is not decided here. If it does, a file is recorded in the
+lock or in Copier's answers file, never in both, and layered files stay with the lock.
