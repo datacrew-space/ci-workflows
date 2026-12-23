@@ -1,7 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "github>datacrew-space/ci-workflows//configs/renovate-ci-workflows"
   ],
   "packageRules": [
     {
