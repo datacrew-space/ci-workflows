@@ -39,12 +39,17 @@ jobs:
     # three Apps installed on this repository. This repository is public and its guards refuse private
     # host and project names, so the Infisical coordinates are variables, not literals.
     if: ${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && (github.event.action != 'edited' || github.event.changes.base != null) }}
-    uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@bf6614864af505d3f3a7f8a61814cca637b3fbb8
+    uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@729fc6c430898322bacb1252871ba4c9f2b18d03
     with:
-      tooling-ref: bf6614864af505d3f3a7f8a61814cca637b3fbb8
+      tooling-ref: 729fc6c430898322bacb1252871ba4c9f2b18d03
       infisical-domain: ${{ vars.INFISICAL_DOMAIN }}
       infisical-project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
-      runs-on: ${{ vars.CI_RUNS_ON || '"ubuntu-latest"' }}
+      # Our own runners only when both actors are trusted. Their trust gate refuses anyone else on a public
+      # repository, so a Renovate pull request sent there fails at `gate` and is never reviewed (#175).
+      runs-on: >-
+        ${{ contains(fromJSON(vars.CI_TRUSTED_ACTORS || '[]'), github.actor)
+        && contains(fromJSON(vars.CI_TRUSTED_ACTORS || '[]'), github.triggering_actor)
+        && vars.CI_RUNS_ON || '"ubuntu-latest"' }}
       fallback-base-url: ${{ vars.HOUSE_GATEWAY_BASE_URL }}
       fallback-model: claude-house
       reviewer-agent: .agents/agents/code-reviewer.md
