@@ -113,3 +113,4 @@ Trusted accounts use the self-hosted runners and everyone else GitHub-hosted, wh
 - Rule 5 is unchanged: the selector job runs on the caller's pool only for a private repository and is hosted
   otherwise.
 - Do not register a self-hosted runner for a public repository whose hook does not enforce.
+- Renovate (addendum above) stays hosted in a public repository: the runner's hook refuses it unless the owner names it.

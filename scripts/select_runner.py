@@ -310,7 +310,8 @@ def decide(
     if event_name not in EVENTS:
         return HOSTED, "event-not-allowed"
     trusted = _parse_trusted(trusted_actors)
-    if trusted:
+    # Renovate is trusted in private repositories only: a gated public runner's hook refuses it unless named.
+    if trusted and repo_visibility.strip().casefold() == "private":
         trusted |= ALWAYS_TRUSTED
     if not actor.strip() or actor.strip().casefold() not in trusted:
         return HOSTED, "actor-not-trusted"

@@ -122,6 +122,12 @@ def test_a_renovate_pull_request_is_self_hosted_without_being_listed(tmp_path):
     assert run(tmp_path, RENOVATE_PR)[0] == SELF
 
 
+def test_renovate_is_not_trusted_in_a_gated_public_repository(tmp_path):
+    # The runner's hook refuses an account it does not list, so routing Renovate there would only fail the job.
+    env = {**RENOVATE_PR, "REPO_VISIBILITY": "public", "RUNNER_GATE": "enforced"}
+    assert run(tmp_path, env)[0] == HOSTED
+
+
 def test_a_trusted_account_can_rerun_a_renovate_pull_request(tmp_path):
     assert run(tmp_path, {**RENOVATE_PR, "TRIGGERING_ACTOR": "trusted-user"})[0] == SELF
 
