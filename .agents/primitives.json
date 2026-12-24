@@ -410,7 +410,7 @@
       "kind": "workflow",
       "name": "auto-merge",
       "path": ".github/workflows/auto-merge.yml",
-      "summary": "Auto-merge (reusable) - It arms GitHub auto-merge on a pull request only while the pull request is open, not a draft, and carries the `label` label; it disarms auto-merge when an armed pull request stops qualifying (label removed, converted to draft).",
+      "summary": "Auto-merge (reusable) - It arms GitHub auto-merge on a pull request only while the pull request is open, not a draft, targets the default branch, and carries the `label` label; it disarms auto-merge when an armed pull request stops qualifying (label removed, converted to draft, retargeted).",
       "use": "uses: <repo>/.github/workflows/auto-merge.yml@<sha>"
     },
     {

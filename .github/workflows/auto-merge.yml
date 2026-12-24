@@ -1,8 +1,8 @@
 name: Auto-merge (reusable)
 
 # A reusable workflow. It arms GitHub auto-merge on a pull request only while the pull request is open,
-# not a draft, and carries the `label` label; it disarms auto-merge when an armed pull request stops
-# qualifying (label removed, converted to draft). GitHub then merges once the branch's required checks
+# not a draft, targets the default branch, and carries the `label` label; it disarms auto-merge when an
+# armed pull request stops qualifying (label removed, converted to draft, retargeted). GitHub then merges once the branch's required checks
 # pass. The decision is scripts/auto_merge.py (tests/test_auto_merge_workflow.py), which reads the pull
 # request's live state rather than trusting the event, so any run converges on the right answer.
 #

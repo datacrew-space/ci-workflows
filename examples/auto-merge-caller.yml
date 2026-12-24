@@ -6,7 +6,8 @@ name: Auto-merge
 # its own code with a write token. Do not add a checkout of the pull request here.
 #
 # `closed` is not listed: GitHub clears auto-merge when a pull request closes, and the script never
-# touches a closed one. `reopened` is, so a reopened labelled pull request is armed again.
+# touches a closed one. `reopened` is, so a reopened labelled pull request is armed again. `edited` is,
+# because a changed base branch arrives as an edit: only a pull request into the default branch qualifies.
 #
 # Deliberately no job-level `if:` and no concurrency block here: every listed event runs the reconcile,
 # which reads live state and does nothing when there is nothing to change. A skipped job could
@@ -14,7 +15,7 @@ name: Auto-merge
 
 on:
   pull_request_target:
-    types: [labeled, unlabeled, ready_for_review, converted_to_draft, reopened]
+    types: [labeled, unlabeled, ready_for_review, converted_to_draft, reopened, edited]
 
 permissions:
   contents: read
