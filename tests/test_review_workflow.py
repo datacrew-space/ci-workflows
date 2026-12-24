@@ -573,18 +573,19 @@ def test_tooling_is_never_checked_out_with_actions_checkout_outside_the_workspac
 
 
 def test_the_gate_reads_statuses_only_and_the_review_waits_for_it(jobs):
-    assert jobs["gate"]["permissions"] == {"contents": "read", "statuses": "read"}
+    assert jobs["gate"]["permissions"] == {"contents": "read", "statuses": "read", "pull-requests": "read"}
     assert jobs["claude-review"]["needs"] == "gate"
     condition = " ".join(str(jobs["claude-review"]["if"]).split())
-    # The skip clause is added to the draft, fork and base-branch clauses, never in place of them.
+    # The skip clause is added to the draft and fork clauses, never in place of them. The base is
+    # classified by the gate (tests/test_stack_scope.py), so it is not a clause here.
     for clause in (
         "needs.gate.outputs.skip != 'true'",
         "!github.event.pull_request.draft",
         "github.event.pull_request.head.repo.full_name == github.repository",
-        "github.event.pull_request.base.ref == inputs.base-branch",
+        "always()",
     ):
         assert clause in condition, clause
-    assert condition.count("&&") == 3 and "||" not in condition
+    assert condition.count("&&") == 4 and "||" not in condition
     assert not any("claude-code-action" in str(s.get("uses", "")) for s in jobs["gate"]["steps"])
 
 

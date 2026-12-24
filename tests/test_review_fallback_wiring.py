@@ -110,7 +110,7 @@ def test_the_untrusted_pr_text_reaches_the_fallback_through_the_environment(job)
     assert env["GITHUB_REPOSITORY"] == "${{ github.repository }}"
     assert env["FALLBACK_BASE_URL"] == "${{ inputs.fallback-base-url }}"
     assert env["FALLBACK_MODEL"] == "${{ inputs.fallback-model }}"
-    assert env["BASE_BRANCH"] == "${{ inputs.base-branch }}"
+    assert env["BASE_BRANCH"] == "${{ github.event.pull_request.base.ref }}"
     assert env["FALLBACK_AUTH_TOKEN"] == "${{ secrets.FALLBACK_AUTH_TOKEN }}"
     # the token is scanned for on the way out, like the primary token
     assert step(job, "scan")["env"]["SCAN_ENV_NAMES"].split() == ["CLAUDE_CODE_OAUTH_TOKEN", "FALLBACK_AUTH_TOKEN"]

@@ -30,31 +30,41 @@ def test_the_new_inputs_exist_with_safe_defaults(doc):
     assert i["protected-paths-extra"]["type"] == "string"
 
 
-def test_a_pr_based_on_another_branch_is_skipped(jobs):
-    """The WHOLE expression: a weakened `||` or a dropped clause must fail this test."""
-    gate = " ".join(str(jobs["gate"]["if"]).split())
-    assert "github.event.pull_request.base.ref == inputs.base-branch" in gate
+def test_the_review_runs_unless_the_gate_says_skip(jobs):
+    """The WHOLE expression. The base is classified by the gate (test_stack_scope.py), not here.
+
+    `always()` stops a failed gate from turning into a skipped review, which would count as a pass.
+    """
     cond = " ".join(str(jobs["claude-review"]["if"]).split())
     assert cond == (
-        "${{ needs.gate.outputs.skip != 'true'"
+        "${{ always() && needs.gate.result != 'cancelled' && needs.gate.outputs.skip != 'true'"
         " && !github.event.pull_request.draft"
-        " && github.event.pull_request.head.repo.full_name == github.repository"
-        " && github.event.pull_request.base.ref == inputs.base-branch }}"
+        " && github.event.pull_request.head.repo.full_name == github.repository }}"
     )
+
+
+def test_the_gate_classifies_the_base_through_the_rest_api(jobs):
+    gate = jobs["gate"]
+    assert gate["permissions"]["pull-requests"] == "read"
+    scope = next(s for s in gate["steps"] if s.get("id") == "scope")
+    assert scope["continue-on-error"] is True
+    assert "repos/$REPO/pulls/$NUMBER" in scope["run"]
+    assert 'echo "scope=review"' in scope["run"], "the default must be review (fail closed)"
+    assert "steps.scope.outputs.scope == 'skip'" in str(gate["outputs"]["skip"])
 
 
 def test_no_branch_name_is_hardcoded_in_the_workflow():
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "origin/main" not in text
-    assert "origin/${{ inputs.base-branch }}" in text
+    assert "origin/${{ github.event.pull_request.base.ref }}" in text
 
 
 def test_the_reviewers_git_forms_follow_the_base_branch(jobs):
     step = next(s for s in jobs["claude-review"]["steps"] if s.get("id") == "claude-review")
     args = " ".join(step["with"]["claude_args"].split())
     for form in (
-        "git diff origin/${{ inputs.base-branch }}...HEAD",
-        "git diff --stat origin/${{ inputs.base-branch }}...HEAD",
+        "git diff origin/${{ github.event.pull_request.base.ref }}...HEAD",
+        "git diff --stat origin/${{ github.event.pull_request.base.ref }}...HEAD",
     ):
         assert f"Bash({form})" in args
 
@@ -96,7 +106,7 @@ def test_base_branch_is_validated_before_it_reaches_an_agent_tool_list(jobs):
 def test_the_agents_are_told_the_base_branch(jobs):
     for job, step_id in (("claude-review", "claude-review"), ("respond", "respond-agent")):
         step = next(s for s in jobs[job]["steps"] if s.get("id") == step_id)
-        assert "origin/${{ inputs.base-branch }}" in step["with"]["prompt"], job
+        assert "origin/${{ github.event.pull_request.base.ref }}" in step["with"]["prompt"], job
 
 
 def test_caller_example_reviews_a_retargeted_stacked_pr():
