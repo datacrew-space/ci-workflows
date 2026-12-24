@@ -30,8 +30,9 @@ The shape every repository starts from. Each rule says why, so a variation can b
 
 - Every job uses `runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}`. Moving between
   runner pools is then a repository variable, not an edit.
-- A private repository may use a self-hosted pool. A **public** repository must not: a fork PR would
-  run a stranger's code on the host. Restrict a self-hosted runner group to private repositories.
+- A private repository may use a self-hosted pool. A **public** repository may too, but only through the
+  selector and only when every runner it can reach refuses untrusted accounts itself (a fork PR would
+  otherwise run a stranger's code on the host). The owner declares that with `CI_RUNNER_GATE=enforced`.
 - If hosted runners are unavailable to an account, the fallback label can never go green; say so in
   the workflow header so nobody debugs it.
 - Toolchains come from setup actions (`setup-uv`, `setup-python`, `setup-node` with

@@ -2,6 +2,9 @@
 """Readiness checks to run before a private repository becomes public.
 
   check_public_readiness.py --tree DIR              files, workflow safety, token shapes in the tree
+      [--runner-gate enforced]                      the self-hosted runners refuse untrusted accounts
+                                                    (scripts/check_runner_gate.py), so a job routed by
+                                                    the pinned select-runner.yml may serve outsiders
   check_public_readiness.py --settings OWNER/NAME   branch protection, fork PR approval, visibility
   check_public_readiness.py --environment OWNER/NAME  the `go-public` environment has required reviewers
   check_public_readiness.py --issues OWNER/NAME     issue, PR and comment text against the denylist
@@ -68,6 +71,9 @@ REQUIRED_FILES = {
     "SECURITY.md": ("SECURITY.md", ".github/SECURITY.md"),
 }
 STRONG_APPROVAL = "all_external_contributors"
+GATE_ENFORCED = "enforced"
+SHARED_USES = re.compile(r"datacrew-space/ci-workflows/\.github/workflows/([\w.-]+)@[0-9a-f]{40}", re.IGNORECASE)
+SELECTOR_FILE = "select-runner.yml"
 
 
 class Report:
@@ -129,6 +135,38 @@ def hosted_only(runs_on: object) -> bool:
     return all(isinstance(label, str) and GITHUB_HOSTED.fullmatch(label) for label in labels)
 
 
+def shared_workflow(job: dict) -> str | None:
+    """The file name of the shared workflow a job calls at a full commit SHA, else None."""
+    match = SHARED_USES.fullmatch(str(job.get("uses", "")))
+    return match.group(1).lower() if match else None
+
+
+def routed_by_selector(name: str, job: dict, selectors: set[str]) -> bool:
+    """True when the job is the pinned selector, or takes its runner from one it needs.
+
+    Only these exact forms count. A literal self-hosted label, a variable, a matrix value or a runner group
+    still fails, gate or no gate: such a job would send an outsider's run to a runner that has to refuse it.
+    """
+    if name in selectors:
+        return True
+    needs = job.get("needs") or []
+    needed = {needs} if isinstance(needs, str) else set(needs)
+    shared = shared_workflow(job)
+    if "uses" in job and shared is None:
+        return False
+    value = (job.get("with") or {}).get("runs-on") if "uses" in job else job.get("runs-on")
+    value = " ".join(str(value).split())
+    for selector in selectors & needed:
+        output = f"needs.{selector}.outputs.runs-on"
+        if shared is not None:
+            allowed = {f"${{{{ {output} }}}}"}
+        else:
+            allowed = {f"${{{{ fromJSON({output}) }}}}", f"${{{{ fromJSON({output} || '\"ubuntu-latest\"') }}}}"}
+        if value in allowed:
+            return True
+    return False
+
+
 def triggers(doc: dict) -> set[str]:
     on = doc.get("on", doc.get(True))
     if isinstance(on, str):
@@ -138,7 +176,10 @@ def triggers(doc: dict) -> set[str]:
     return {str(t) for t in (on or {})}
 
 
-def check_tree(root: Path, report: Report) -> None:
+def check_tree(root: Path, report: Report, runner_gate: str = "") -> None:
+    gated = runner_gate.casefold() == GATE_ENFORCED
+    if gated:
+        report.line("WARN", "runner-gate-declared", "relies on the runners refusing untrusted accounts")
     for label, names in REQUIRED_FILES.items():
         if not any((root / n).is_file() for n in names):
             report.line("FAIL", "missing-file", label)
@@ -156,8 +197,11 @@ def check_tree(root: Path, report: Report) -> None:
         if "pull_request_target" in trig:
             report.line("FAIL", "pull-request-target", rel)
         if trig & OUTSIDER_TRIGGERS:
-            for name, job in (doc.get("jobs") or {}).items():
-                job = job or {}
+            jobs = {name: job or {} for name, job in (doc.get("jobs") or {}).items()}
+            selectors = {name for name, job in jobs.items() if shared_workflow(job) == SELECTOR_FILE}
+            for name, job in jobs.items():
+                if gated and routed_by_selector(name, job, selectors):
+                    continue
                 if "uses" in job or not hosted_only(job.get("runs-on")):
                     report.line("FAIL", "runner-not-github-hosted", f"{rel} job {shown(str(name))}")
 
@@ -296,6 +340,7 @@ def fingerprint(repo: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tree", metavar="DIR")
+    parser.add_argument("--runner-gate", default="", metavar="VALUE", help="the variable CI_RUNNER_GATE")
     parser.add_argument("--settings", metavar="OWNER/NAME")
     parser.add_argument("--environment", metavar="OWNER/NAME")
     parser.add_argument("--issues", metavar="OWNER/NAME")
@@ -308,7 +353,7 @@ def main() -> int:
         parser.error("give at least one of --tree, --settings, --environment, --issues, --fingerprint")
     report = Report()
     if args.tree:
-        check_tree(Path(args.tree), report)
+        check_tree(Path(args.tree), report, args.runner_gate)
     if args.settings:
         check_settings(args.settings, report)
     if args.environment:
