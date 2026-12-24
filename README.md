@@ -293,9 +293,10 @@ observed: a stack cascading (a parent marked ready starting its child), and a ru
 
 **What it does.** Arms GitHub auto-merge on a pull request while it is open, not a draft, targets the
 default branch and carries the `automerge` label. It disarms an armed pull request that stops qualifying:
-the label removed, the pull request converted to draft, or its base changed to another branch. A labelled
-stacked pull request waits until it is retargeted to the default branch; the caller needs the `edited`
-trigger to notice. Closed and merged pull requests are never touched. GitHub then merges when the
+the label removed, the pull request converted to draft, its base changed to another branch, or it joined a
+GitHub stack. A pull request in a stack is never armed, even when it targets the default branch: the merge
+endpoints cannot merge a stack, and a stack merge would land the open layers below without their reviews.
+It merges through the merge-sweep gate or the web UI. Closed and merged pull requests are never touched. GitHub then merges when the
 branch's required checks pass. The decision is `scripts/auto_merge.py`, fetched from `tooling-ref` like the
 other decision scripts; it reads the pull request's live state, not the event, so every run converges.
 

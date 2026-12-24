@@ -28,6 +28,9 @@ case "$1 $2" in
   "pr view")
     if [ "${STUB_FAIL:-}" = "view" ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
     printf '%s' "$STUB_VIEW" ;;
+  "api repos/"*"/pulls/"*)  # the stack object of the pull request: STUB_STACK, null by default
+    if [ "${STUB_FAIL:-}" = "stack" ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+    echo "${STUB_STACK:-null}" ;;
   "api repos/"*)  # Git Bash on Windows drops the braces of repos/{owner}/{repo}
     if [ "${STUB_FAIL:-}" = "api" ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
     echo "$STUB_DEFAULT" ;;
@@ -204,6 +207,39 @@ def test_a_bad_pull_request_number_fails_before_any_call(tmp_path, number):
 
 
 # --- Structure -----------------------------------------------------------------------------------------
+
+
+def test_an_ordinary_labelled_pull_request_is_armed_when_it_is_not_in_a_stack(tmp_path):
+    done, merges = run_script(tmp_path, pr(), STUB_STACK="null")
+    assert done.returncode == 0, done.stderr
+    assert merges == ["pr merge 7 --auto --squash"]
+
+
+def test_a_labelled_pull_request_in_a_stack_is_never_armed(tmp_path):
+    """The bottom layer of a stack targets the default branch, yet the merge endpoints cannot merge a stack."""
+    done, merges = run_script(tmp_path, pr(), STUB_STACK="object")
+    assert done.returncode == 0, done.stderr
+    assert merges == [], "a stacked pull request must never reach `gh pr merge`"
+    assert "in a GitHub stack" in done.stdout and "merge-sweep" in done.stdout
+
+
+def test_an_armed_pull_request_that_joins_a_stack_is_disarmed(tmp_path):
+    done, merges = run_script(tmp_path, pr(armed=True), STUB_STACK="object")
+    assert done.returncode == 0, done.stderr
+    assert merges == ["pr merge 7 --disable-auto"]
+
+
+@pytest.mark.parametrize("stack", ["array", "string", "true"])
+def test_an_answer_about_the_stack_of_the_wrong_shape_fails_without_a_merge_call(tmp_path, stack):
+    done, merges = run_script(tmp_path, pr(), STUB_STACK=stack)
+    assert done.returncode == 1
+    assert merges == []
+
+
+def test_a_failing_stack_read_fails_without_a_merge_call(tmp_path):
+    done, merges = run_script(tmp_path, pr(), fail="stack")
+    assert done.returncode == 1
+    assert merges == []
 
 
 def load(path: Path) -> dict:
