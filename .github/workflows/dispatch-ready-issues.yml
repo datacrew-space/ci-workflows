@@ -414,7 +414,7 @@ jobs:
           claude_args: >-
             --model sonnet --advisor opus --permission-mode default ${{ steps.config.outputs.args }}
             --allowedTools "${{ steps.config.outputs.tools }}"
-            --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Edit(/${{ github.workspace }}/.claude/**),Write(/${{ github.workspace }}/.claude/**),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
+            --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Edit(/${{ github.workspace }}/.claude/**),Write(/${{ github.workspace }}/.claude/**),Bash(git commit *--no-verify*),Bash(git commit *--amend*),Bash(git commit * -n),Bash(git commit * -n *),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
             Act as the implementer agent defined in ${{ inputs.agent-prompt }} and follow it exactly.
             Implement issue ${{ github.repository }}/issues/${{ matrix.issue }}. You are on a new branch created from the

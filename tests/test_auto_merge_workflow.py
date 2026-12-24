@@ -21,13 +21,16 @@ WORKFLOW = ROOT / ".github" / "workflows" / "auto-merge.yml"
 CALLER = ROOT / "examples" / "auto-merge-caller.yml"
 SCRIPT = ROOT / "scripts" / "auto_merge.py"
 
-# `gh pr view` answers the JSON in STUB_VIEW (or fails); `gh pr merge` is recorded and may fail.
+# `gh pr view` answers the JSON in STUB_VIEW (or fails); `gh api` answers STUB_DEFAULT; `gh pr merge` is recorded and may fail.
 GH_STUB = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$1 $2" in
   "pr view")
     if [ "${STUB_FAIL:-}" = "view" ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
     printf '%s' "$STUB_VIEW" ;;
+  "api repos/"*)  # Git Bash on Windows drops the braces of repos/{owner}/{repo}
+    if [ "${STUB_FAIL:-}" = "api" ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+    echo "$STUB_DEFAULT" ;;
   "pr merge")
     if [ "${STUB_FAIL:-}" = "merge" ]; then echo "gh: auto merge is not allowed" >&2; exit 1; fi
     exit 0 ;;
@@ -37,13 +40,20 @@ esac
 """
 
 
-def pr(state: str = "OPEN", draft: bool = False, labels: tuple[str, ...] = ("automerge",), armed: bool = False) -> str:
+def pr(
+    state: str = "OPEN",
+    draft: bool = False,
+    labels: tuple[str, ...] = ("automerge",),
+    armed: bool = False,
+    base: str = "main",
+) -> str:
     return json.dumps(
         {
             "state": state,
             "isDraft": draft,
             "labels": [{"name": name} for name in labels],
             "autoMergeRequest": {"mergeMethod": "SQUASH"} if armed else None,
+            "baseRefName": base,
         }
     )
 
@@ -64,6 +74,7 @@ def run_script(tmp_path: Path, view: str, fail: str = "", **env: str) -> tuple[s
         "PR_NUMBER": "7",
         "STUB_VIEW": view,
         "STUB_FAIL": fail,
+        "STUB_DEFAULT": "main",
         **env,
     }
     done = subprocess.run([sys.executable, "-I", str(SCRIPT)], capture_output=True, text=True, env=full, check=False)
@@ -109,8 +120,9 @@ def test_a_custom_label_is_honoured(tmp_path):
         pr(draft=True),
         pr(state="CLOSED"),
         pr(state="MERGED"),
+        pr(base="feat/parent"),
     ],
-    ids=["unlabelled", "other label", "draft", "closed", "merged"],
+    ids=["unlabelled", "other label", "draft", "closed", "merged", "stacked on another branch"],
 )
 def test_a_pull_request_that_does_not_qualify_is_never_armed(tmp_path, view):
     done, merges = run_script(tmp_path, view)
@@ -120,8 +132,8 @@ def test_a_pull_request_that_does_not_qualify_is_never_armed(tmp_path, view):
 
 @pytest.mark.parametrize(
     "view",
-    [pr(labels=(), armed=True), pr(draft=True, armed=True)],
-    ids=["label removed", "converted to draft"],
+    [pr(labels=(), armed=True), pr(draft=True, armed=True), pr(base="feat/parent", armed=True)],
+    ids=["label removed", "converted to draft", "retargeted to another branch"],
 )
 def test_an_armed_pull_request_that_no_longer_qualifies_is_disarmed(tmp_path, view):
     done, merges = run_script(tmp_path, view)
@@ -140,6 +152,27 @@ def test_an_already_armed_qualifying_pull_request_is_a_no_op(tmp_path):
     done, merges = run_script(tmp_path, pr(armed=True))
     assert done.returncode == 0, done.stderr
     assert merges == []
+
+
+def test_the_default_branch_is_the_repositorys_not_a_fixed_name(tmp_path):
+    _, merges = run_script(tmp_path / "a", pr(base="trunk"), STUB_DEFAULT="trunk")
+    assert merges == [ARM]
+    _, merges = run_script(tmp_path / "b", pr(base="main"), STUB_DEFAULT="trunk")
+    assert merges == []
+
+
+@pytest.mark.parametrize("answer", ["", "null"])
+def test_an_unknown_default_branch_makes_no_merge_call_and_fails(tmp_path, answer):
+    done, merges = run_script(tmp_path, pr(), STUB_DEFAULT=answer)
+    assert done.returncode == 1
+    assert merges == []
+
+
+def test_a_failing_default_branch_read_makes_no_merge_call_and_fails(tmp_path):
+    done, merges = run_script(tmp_path, pr(), fail="api")
+    assert done.returncode == 1
+    assert merges == []
+    assert "502" in done.stderr
 
 
 def test_a_failing_read_makes_no_merge_call_and_fails(tmp_path):
@@ -261,7 +294,7 @@ def test_the_example_caller_has_no_job_level_if_that_could_skip_a_run():
     assert "if" not in job
     assert job["uses"].startswith("datacrew-space/ci-workflows/.github/workflows/auto-merge.yml@")
     types = set(caller[True]["pull_request_target"]["types"])
-    assert {"labeled", "unlabeled", "ready_for_review", "converted_to_draft", "reopened"} <= types
+    assert {"labeled", "unlabeled", "ready_for_review", "converted_to_draft", "reopened", "edited"} <= types
     assert "closed" not in types, "GitHub clears auto-merge on close, and the script ignores closed pull requests"
     assert job["permissions"] == {"contents": "write", "pull-requests": "write"}
 

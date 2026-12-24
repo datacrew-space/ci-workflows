@@ -291,9 +291,11 @@ observed: a stack cascading (a parent marked ready starting its child), and a ru
 
 ### Label-gated auto-merge (`auto-merge.yml`)
 
-**What it does.** Arms GitHub auto-merge on a pull request while it is open, not a draft and carries the
-`automerge` label. It disarms an armed pull request that stops qualifying: the label removed, or the pull
-request converted to draft. Closed and merged pull requests are never touched. GitHub then merges when the
+**What it does.** Arms GitHub auto-merge on a pull request while it is open, not a draft, targets the
+default branch and carries the `automerge` label. It disarms an armed pull request that stops qualifying:
+the label removed, the pull request converted to draft, or its base changed to another branch. A labelled
+stacked pull request waits until it is retargeted to the default branch; the caller needs the `edited`
+trigger to notice. Closed and merged pull requests are never touched. GitHub then merges when the
 branch's required checks pass. The decision is `scripts/auto_merge.py`, fetched from `tooling-ref` like the
 other decision scripts; it reads the pull request's live state, not the event, so every run converges.
 

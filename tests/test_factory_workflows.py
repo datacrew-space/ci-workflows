@@ -218,6 +218,19 @@ def test_the_agent_git_rules_are_exact_commands_and_the_git_dir_is_off_limits(jo
     assert "Write(/${{ github.workspace }}/.git/**)" in claude_args
 
 
+def test_the_agent_may_not_skip_commit_hooks_or_rewrite_a_commit(jobs):
+    """`Bash(git commit -m *)` is allowed, and it also matches `git commit -m x --no-verify`."""
+    claude_args = step(jobs["implement"], "implement-agent")["with"]["claude_args"]
+    denied = claude_args.split('--disallowedTools "', 1)[1].split('"', 1)[0].split(",")
+    for rule in (
+        "Bash(git commit *--no-verify*)",
+        "Bash(git commit *--amend*)",
+        "Bash(git commit * -n)",
+        "Bash(git commit * -n *)",
+    ):
+        assert rule in denied, rule
+
+
 def test_the_agent_may_not_push_open_a_pr_or_use_the_web_by_default(jobs):
     run = step(jobs["implement"], "config")["run"]
     for forbidden in ("git push", "gh pr create", "gh issue comment", "WebFetch", "WebSearch"):
