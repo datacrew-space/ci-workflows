@@ -43,7 +43,8 @@ jobs:
       #                                     # line above from ci-review-responder[bot] to it
       # allowed-bots: my-dispatcher-app,my-ready-app   # every other bot that opens, pushes or marks PRs ready; never *
       # auto-merge-label: automerge                  # opt in: adds the label on approval; pair with auto-merge-caller.yml
-      # base-branch: main                     # a LITERAL name; PRs on other bases (stacks) are skipped.
+      # base-branch: main                     # a LITERAL name; PRs into it, and stack layers based on it, are reviewed.
+      #                                       # Other PRs are skipped; the diff is always against the PR's own base.
       #                                       # Never pass ${{ github.event.pull_request.base.ref }}.
       # protected-paths-extra: |              # globs, one per line, always protected
       #   *auth*.py
