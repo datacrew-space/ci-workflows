@@ -17,7 +17,7 @@ bp = importlib.util.module_from_spec(spec)
 sys.modules["build_primitives"] = bp
 spec.loader.exec_module(bp)
 
-KINDS = {"workflow", "hook", "skill", "agent", "script"}
+KINDS = {"action", "workflow", "hook", "skill", "agent", "script"}
 
 WORKFLOW = """name: Greet (reusable)
 
@@ -34,6 +34,8 @@ jobs:
     steps:
       - run: echo hello
 """
+
+ACTION = "name: Wave\ndescription: Waves at the octocat. Second sentence.\nruns:\n  using: composite\n  steps: []\n"
 
 NOT_REUSABLE = "name: CI\n\non:\n  pull_request:\n"
 
@@ -59,6 +61,7 @@ def write(root: Path, rel: str, text: str) -> None:
 def make_fixture(root: Path) -> Path:
     write(root, ".github/workflows/greet.yml", WORKFLOW)
     write(root, ".github/workflows/ci.yml", NOT_REUSABLE)
+    write(root, "actions/wave/action.yml", ACTION)
     write(root, ".pre-commit-hooks.yaml", HOOKS)
     write(root, "skills/greet/SKILL.md", SKILL)
     write(root, ".agents/agents/greeter.md", AGENT)
@@ -112,6 +115,13 @@ def test_fixture_repository_produces_exactly_the_expected_items(tmp_path):
     expected = {
         "version": 1,
         "items": [
+            {
+                "name": "wave",
+                "kind": "action",
+                "path": "actions/wave/action.yml",
+                "summary": "Waves at the octocat.",
+                "use": "uses: <repo>/actions/wave@<sha>",
+            },
             {
                 "name": "greeter",
                 "kind": "agent",
@@ -184,6 +194,7 @@ def test_write_then_check_then_stale(tmp_path):
 @pytest.mark.parametrize(
     ("rel", "text", "path_in_message"),
     [
+        ("actions/mute/action.yml", "name: Mute\nruns:\n  using: composite\n", "actions/mute/action.yml"),
         ("scripts/silent.sh", "#!/bin/sh\nset -eu\n", "scripts/silent.sh"),
         ("scripts/usage_only.sh", "#!/bin/sh\n# Usage: usage_only.sh X\nset -eu\n", "scripts/usage_only.sh"),
         ("scripts/silent.py", "import os\n", "scripts/silent.py"),

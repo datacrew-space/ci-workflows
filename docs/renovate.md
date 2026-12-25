@@ -1,14 +1,15 @@
 # Renovate preset: bump ci-workflows pins together
 
-A repository that uses this one pins it in up to three places, all to the same commit SHA:
+A repository that uses this one pins it in up to four places, all to the same commit SHA:
 
 | Where | Looks like |
 |---|---|
 | a reusable workflow call | `uses: datacrew-space/ci-workflows/.github/workflows/python-ci.yml@<sha>` |
+| an action | `uses: datacrew-space/ci-workflows/actions/publish-pypi@<sha>` |
 | the matching input | `tooling-ref: <sha>` |
 | the pre-commit hooks | `repo: https://github.com/datacrew-space/ci-workflows` then `rev: <sha>` |
 
-`configs/renovate-ci-workflows.json` is a Renovate preset that finds all three and moves them to the same
+`configs/renovate-ci-workflows.json` is a Renovate preset that finds all of them and moves them to the same
 commit in one pull request. The pins stay full commit SHAs.
 
 ## Use it
@@ -31,12 +32,12 @@ part of this preset). In a private repository the runner selector already trusts
 
 ## What it does
 
-- One custom regex manager owns the three pins, with datasource `git-refs` and the value `main`: this
+- One custom regex manager owns these pins, with datasource `git-refs` and the value `main`: this
   repository has no tags, so "latest" means the head of `main`. Renovate proposes a new commit SHA and
   rewrites the SHA in each place.
 - The built-in `github-actions` and `pre-commit` managers are disabled for this one package, so they do
   not open competing pull requests.
-- All three spots land in one pull request on the branch `renovate/ci-workflows-pins`. It is never
+- All of them land in one pull request on the branch `renovate/ci-workflows-pins`. It is never
   automerged.
 - It does not touch other hooks. The `pre-commit` manager is off by default in Renovate, so `rev:` bumps
   for ruff, actionlint and the other hook repositories need `"pre-commit": { "enabled": true }` in the

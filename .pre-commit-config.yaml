@@ -37,5 +37,5 @@ repos:
         entry: bash scripts/run-python.sh scripts/build_primitives.py --root . --write
         language: system
         pass_filenames: false
-        files: ^(\.github/workflows/|skills/|\.agents/agents/|agents/|scripts/|configs/claude/|\.pre-commit-hooks\.yaml$)
+        files: ^(\.github/workflows/|actions/|skills/|\.agents/agents/|agents/|scripts/|configs/claude/|\.pre-commit-hooks\.yaml$)
         stages: [pre-commit]

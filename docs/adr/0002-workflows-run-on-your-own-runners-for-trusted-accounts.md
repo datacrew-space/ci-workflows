@@ -114,3 +114,14 @@ Trusted accounts use the self-hosted runners and everyone else GitHub-hosted, wh
   otherwise.
 - Do not register a self-hosted runner for a public repository whose hook does not enforce.
 - Renovate (addendum above) stays hosted in a public repository: the runner's hook refuses it unless the owner names it.
+
+## Addendum (2026-12-25, a published release is an allowed event)
+
+Rule 1 lists `push`, `pull_request` and `workflow_dispatch`, and rule 4 says releases run on your own
+runners. A workflow that starts from `release: published` met rule 4 but was sent to a hosted machine by
+rule 1. `scripts/select_runner.py` now also accepts the event `release`.
+
+Who may use the runners does not change. The actor of a `release` event is the account that published the
+release, it must be on the trusted list, and in a public repository `CI_RUNNER_GATE` must be `enforced`.
+A release runs the workflow file and the code of its tag, and only an account with write access can
+publish one.

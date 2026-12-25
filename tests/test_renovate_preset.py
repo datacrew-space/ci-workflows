@@ -1,6 +1,6 @@
 """The shared Renovate preset bumps every ci-workflows pin of a repository together.
 
-`configs/renovate-ci-workflows.json` is extended by other repositories. It must see the three places a
+`configs/renovate-ci-workflows.json` is extended by other repositories. It must see the places a
 repository pins this one (reusable-workflow `uses: ...@<sha>`, the `tooling-ref:` input and the
 pre-commit `rev:`), and nothing else. Renovate itself is the final check (see docs/renovate.md); these
 tests run the preset's own patterns over a sample so a broken regex fails here.
@@ -75,6 +75,13 @@ def test_each_pin_is_matched_by_its_own_pattern():
     assert [m.group("currentDigest") for m in js_regex(uses).finditer(SAMPLE_WORKFLOW)] == [SHA]
     assert [m.group("currentDigest") for m in js_regex(tooling_ref).finditer(SAMPLE_WORKFLOW)] == [SHA]
     assert [m.group("currentDigest") for m in js_regex(rev).finditer(SAMPLE_PRE_COMMIT)] == [SHA]
+
+
+def test_an_action_pin_is_matched_and_another_repositorys_action_is_not():
+    ours = f"      - uses: datacrew-space/ci-workflows/actions/publish-pypi@{SHA}\n"
+    assert digests(ours) == [SHA]
+    assert digests(ours.replace("ci-workflows", "other-repo")) == []
+    assert digests(ours.replace(SHA, "main")) == []
 
 
 def test_quoted_tooling_ref_and_comment_between_repo_and_rev_are_matched():

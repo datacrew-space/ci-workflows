@@ -110,6 +110,14 @@ def test_each_failing_condition_alone_gives_hosted(tmp_path, env):
     assert run(tmp_path, env)[0] == HOSTED
 
 
+def test_a_release_published_by_a_trusted_account_is_self_hosted(tmp_path):
+    assert run(tmp_path, {**TRUSTED_PUSH, "EVENT_NAME": "release"})[0] == SELF
+
+
+def test_a_release_published_by_anyone_else_is_hosted(tmp_path):
+    assert run(tmp_path, {**TRUSTED_PUSH, "EVENT_NAME": "release", "ACTOR": "outsider"})[0] == HOSTED
+
+
 RENOVATE_PR = {
     **TRUSTED_PR,
     "ACTOR": "renovate[bot]",

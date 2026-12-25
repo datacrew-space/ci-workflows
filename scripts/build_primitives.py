@@ -6,6 +6,7 @@ Standard library only. Run as `python3 -I scripts/build_primitives.py [--root DI
 The index is built from what the repository already declares, never from hand-written entries:
 
   workflow  each `.github/workflows/*.yml` with a `workflow_call:` trigger
+  action    each `actions/*/action.yml`
   hook      each `- id:` in `.pre-commit-hooks.yaml`
   skill     each `skills/*/SKILL.md`
   agent     each `.agents/agents/*.md` and `agents/*.md` (a `README.md` is not an agent)
@@ -27,9 +28,10 @@ from pathlib import Path
 
 INDEX_PATH = Path(".agents") / "primitives.json"
 VERSION = 1
-KINDS = ("agent", "hook", "script", "skill", "workflow")
+KINDS = ("action", "agent", "hook", "script", "skill", "workflow")
 
 WORKFLOW_USE = "uses: <repo>/.github/workflows/{file}@<sha>"
+ACTION_USE = "uses: <repo>/{path}@<sha>"
 HOOK_USE = "pre-commit config entry: repo: <repo>, rev: <sha>, hooks: [{{id: {id}}}]"
 SKILL_USE = "read the skill; its steps run from a checkout of the parent at the pinned commit"
 AGENT_USE = "layered: parent text is the base, the child adds an addendum"
@@ -160,6 +162,18 @@ def workflow_items(root: Path) -> list[dict[str, str]]:
     return items
 
 
+def action_items(root: Path) -> list[dict[str, str]]:
+    items = []
+    for path in sorted((root / "actions").glob("*/action.yml")):
+        rel = path.relative_to(root).as_posix()
+        match = re.search(r"^description:[ \t]*(.+?)[ \t]*$", read_text(path), re.M)
+        summary = first_sentence(unquote(match.group(1))) if match else ""
+        folder = path.parent
+        use = ACTION_USE.format(path=folder.relative_to(root).as_posix())
+        items.append(item(folder.name, "action", rel, summary, use))
+    return items
+
+
 def hook_items(root: Path) -> list[dict[str, str]]:
     path = root / ".pre-commit-hooks.yaml"
     if not path.is_file():
@@ -229,6 +243,7 @@ def build(root: Path) -> str:
     """The text of `.agents/primitives.json` for the repository at `root`."""
     items = [
         *workflow_items(root),
+        *action_items(root),
         *hook_items(root),
         *skill_items(root),
         *agent_items(root),

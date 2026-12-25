@@ -143,6 +143,7 @@ checked out from this repository at `tooling-ref`, never from the repository bei
 | Letta Code | Decision step tested by running it; **never run live** |
 | PR title check | Check script run against valid, invalid and hostile titles; **never run live** |
 | Release (release-please) | Workflow shape and example configs unit-tested; the `uv.lock` updater run against release-please 17.11.2 on a real lockfile; **never run live** |
+| Publish to PyPI | Build checks and the upload command unit-tested; **never run live** (the first upload proves it); see [`docs/publish-pypi.md`](docs/publish-pypi.md) |
 | Work status script | Unit-tested against canned `gh` output |
 | Claude Code hooks (examples) | Unit-tested; used in interactive sessions before being ported here |
 
@@ -458,6 +459,20 @@ monorepos, the pre-1.0 rules and migrating a hand-written tag workflow are in
 
 **Security model.** `contents`, `pull-requests` and `issues: write` on one job and nothing else, no
 checkout, the action pinned by commit SHA, and a refusal to run from a pull request event.
+
+### Publish to PyPI (`python-package.yml` and `actions/publish-pypi`)
+
+**What it does.** Builds a Python package from its release tag, checks it and uploads it to PyPI with
+trusted publishing, so no PyPI token is stored. Every repository has the same `publish.yml`; the repository
+variable `PYPI_PUBLISH_ENABLED` is the only choice it makes. The upload is a job of the caller's own file that
+uses a composite action, because PyPI does not accept a reusable workflow as a trusted publisher.
+
+**Setup.** Copy [`examples/publish-pypi-caller.yml`](examples/publish-pypi-caller.yml) to
+`.github/workflows/publish.yml` and pin the SHA. The owner's steps (environment, PyPI publisher, variable)
+are in [`docs/publish-pypi.md`](docs/publish-pypi.md).
+
+**Security model.** The build job can read the repository and its checks and cannot upload. The upload job
+holds only `id-token: write`, checks out no code, and refuses anything but a tag.
 
 ### Work status (`scripts/work_status.py`)
 

@@ -52,7 +52,8 @@ import re
 import sys
 
 HOSTED = '"ubuntu-latest"'
-EVENTS = frozenset({"push", "pull_request", "workflow_dispatch"})
+# `release` is a published GitHub release; its actor is the account that published it (ADR 0002, 2026-12-25).
+EVENTS = frozenset({"push", "pull_request", "workflow_dispatch", "release"})
 # The Renovate App: every repository takes its version bumps from it (ADR 0002, addendum 2026-12-23).
 ALWAYS_TRUSTED = frozenset({"renovate[bot]"})
 GATE_ENFORCED = "enforced"
