@@ -142,6 +142,8 @@ stop. Don't guess and carry on.
 - When an upstream skill (`mattpocock/skills`) covers a need, use it. Put repository-specific
   behavior in `docs/agents/*.md`, never in a fork.
 - When finishing existing work, don't add features mid-stream. File the idea as an issue.
+- Every public repository carries the same MIT licence. See [`docs/license.md`](../license.md) for the
+  check and its exceptions.
 
 ## Writing
 

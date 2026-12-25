@@ -43,7 +43,7 @@ Three jobs. `lint` runs `pre-commit run --all-files` at the repository root. `te
 | `env` | empty | Plain environment for both jobs, one `NAME=value` per line (see below) |
 | `index-names` | empty | Token-gated uv indexes to authenticate (see below) |
 | `infisical-domain`, `infisical-project-slug`, `infisical-env-slug`, `index-token-path`, `index-token-name` | `prod`, `/`, `PACKAGES_INDEX_TOKEN` for the last three | Where the index token lives |
-| `tooling-ref` | empty | Commit whose `configs/ruff-base.toml` the lint job compares your copy to. Empty skips the check |
+| `tooling-ref` | empty | Commit whose `configs/ruff-base.toml` the lint job compares your copy to. In `datacrew-space` repositories, also the commit of the [licence check](license.md). Empty skips both |
 | `ruff-base-path` | `ruff-base.toml` | Where your copy lives |
 
 Optional secrets: `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, needed only with `index-names`.

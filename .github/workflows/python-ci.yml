@@ -109,7 +109,8 @@ on:
       tooling-ref:
         description: >-
           Commit of datacrew-space/ci-workflows whose configs/ruff-base.toml the lint job compares the
-          repository's copy against. Empty skips the drift check.
+          repository's copy against, and whose licence check it runs in datacrew-space repositories
+          (docs/license.md). Empty skips both.
         type: string
         default: ""
       ruff-base-path:
@@ -327,6 +328,19 @@ jobs:
           activate-environment: true
           # A self-hosted runner keeps its own cache; the hosted cache would only add upload time.
           enable-cache: ${{ runner.environment == 'github-hosted' }}
+
+      # One licence across the organization (docs/license.md). Other owners who call this workflow keep
+      # their own. Runs from the pinned checkout the ruff-base step fetched, on the uv step's Python. A
+      # private repository may have no licence file yet.
+      - name: Check the licence
+        if: inputs.tooling-ref != '' && github.repository_owner == 'datacrew-space'
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -eu
+          args=()
+          if [ "$PRIVATE" != true ]; then args+=(--public); fi
+          python "$RUNNER_TEMP/ci-config/scripts/check_license.py" "${args[@]}" "${GITHUB_REPOSITORY#*/}"
 
       - name: Install Node.js
         if: inputs.node-version != ''

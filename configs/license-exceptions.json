@@ -1,0 +1,10 @@
+{
+  "crew-connect": {
+    "license": "Apache-2.0",
+    "reason": "Fork of an Apache-2.0 project, so the original code keeps its licence."
+  },
+  "domolibrary": {
+    "license": "Apache-2.0",
+    "reason": "Earlier public versions had outside contributors, so changing the licence could need their permission."
+  }
+}
