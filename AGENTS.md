@@ -15,6 +15,7 @@ Before you write new code, run `python3 -I scripts/find_upstream.py <query>` and
 ## Layout
 
 - `.github/workflows/` the reusable workflow and this repo's own CI.
+- `actions/` composite actions, for steps that must run in a job of the caller's own file.
 - `scripts/` guard, scanner and report scripts. Callers pin and run these at a commit SHA.
 - `tests/` pytest and shell tests for the scripts and the workflow structure.
 - `examples/` caller workflow and CI agent prompt templates. `agents/` on-demand reviewer agent.

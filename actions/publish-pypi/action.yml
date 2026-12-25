@@ -1,0 +1,46 @@
+name: Publish to PyPI
+description: Uploads the files built by python-package.yml to PyPI with trusted publishing, so no PyPI token is stored. Use it as the only step of a job that holds the id-token write permission.
+
+# An action, not a reusable workflow, on purpose: PyPI checks which workflow file the uploading job belongs
+# to and does not accept a reusable workflow. A job in the caller's own file that uses this action uploads
+# as that file. See docs/publish-pypi.md.
+
+inputs:
+  artifact:
+    description: Name of the workflow artifact to upload (the `artifact` output of python-package.yml)
+    required: true
+  uv-version:
+    description: uv version to install (pinned so runs are reproducible)
+    default: "0.13.7"
+
+runs:
+  using: composite
+  steps:
+    # An upload cannot be undone, so the action repeats the caller's own `if:`.
+    - name: Allow only a tag
+      shell: bash
+      run: |
+        if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+          echo "::error::Only a release tag is published to PyPI, and this run is on a $GITHUB_REF_TYPE."
+          exit 1
+        fi
+
+    - name: Download the built files
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.artifact }}
+        # The runner empties this directory before each job, so no file of an earlier run is uploaded.
+        path: ${{ runner.temp }}/publish-pypi
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: ${{ inputs.uv-version }}
+        enable-cache: false
+
+    # --check-url skips a file that is already on PyPI, so a half-finished upload can be re-run.
+    - name: Upload to PyPI
+      shell: bash
+      env:
+        DIST: ${{ runner.temp }}/publish-pypi
+      run: uv publish --no-config --trusted-publishing always --check-url https://pypi.org/simple/ "$DIST"/*

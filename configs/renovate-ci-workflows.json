@@ -1,16 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Bump every datacrew-space/ci-workflows commit pin in a repository together: reusable-workflow `uses: ...@<sha>`, the matching `tooling-ref:` input and the pre-commit `rev:`. Extend it with \"github>datacrew-space/ci-workflows//configs/renovate-ci-workflows\". See docs/renovate.md.",
+  "description": "Bump every datacrew-space/ci-workflows commit pin in a repository together: reusable-workflow and action `uses: ...@<sha>`, the matching `tooling-ref:` input and the pre-commit `rev:`. Extend it with \"github>datacrew-space/ci-workflows//configs/renovate-ci-workflows\". See docs/renovate.md.",
   "customManagers": [
     {
       "customType": "regex",
-      "description": "ci-workflows commit pins: reusable workflow uses, tooling-ref and pre-commit rev",
+      "description": "ci-workflows commit pins: reusable workflow and action uses, tooling-ref and pre-commit rev",
       "managerFilePatterns": [
         "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
         "/(^|/)\\.pre-commit-config\\.ya?ml$/"
       ],
       "matchStrings": [
-        "uses:\\s*datacrew-space/ci-workflows/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@(?<currentDigest>[0-9a-f]{40})\\b",
+        "uses:\\s*datacrew-space/ci-workflows/(?:\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml|actions/[A-Za-z0-9_.-]+)@(?<currentDigest>[0-9a-f]{40})\\b",
         "tooling-ref:\\s*[\"']?(?<currentDigest>[0-9a-f]{40})\\b",
         "repo:\\s*https://github\\.com/datacrew-space/ci-workflows(?:\\.git)?\\s*\\n(?:\\s*#[^\\n]*\\n)*\\s*rev:\\s*[\"']?(?<currentDigest>[0-9a-f]{40})\\b"
       ],

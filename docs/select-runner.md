@@ -14,7 +14,7 @@ Self-hosted is chosen only when **all** of these hold:
 1. the repository is `private`, or it is `public` or `internal` and the variable `CI_RUNNER_GATE` is
    `enforced` (missing or unknown visibility gives hosted);
 2. the caller supplied `trusted-runs-on`, a JSON string or a non-empty JSON list of strings;
-3. the event is `push`, `pull_request` or `workflow_dispatch`;
+3. the event is `push`, `pull_request`, `workflow_dispatch` or `release`;
 4. `github.actor` and `github.triggering_actor` are both in `trusted-actors`;
 5. for a pull request: its author is in `trusted-actors` and its head branch is in the same repository.
 

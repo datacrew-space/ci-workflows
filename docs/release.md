@@ -87,7 +87,7 @@ node24, so a self-hosted runner needs a runner release that supports node24 acti
 
 ## Gate publish and deploy on the outputs
 
-Never trigger a publish or deploy on `push: tags` or `release: published`. A tag or release created
+Never let a publish or deploy depend only on `push: tags` or `release: published`. A tag or release created
 with the default `GITHUB_TOKEN` does not start any other workflow (GitHub's rule against recursive
 runs), so such a workflow stays silent. Make the job part of the release workflow run:
 
@@ -114,6 +114,12 @@ nothing left to release, so `release-created` is `'false'` and `publish` is skip
 serialises runs per branch and never cancels one in progress; GitHub keeps only one queued run, so an
 older queued run can be replaced by a newer one, which is safe because release-please reads the
 repository's state, not the event.
+
+**PyPI is the exception.** PyPI ties the upload to one workflow file, so the shared PyPI layer lives in its
+own `publish.yml`, which starts from `release: published` or by hand on the tag. With a
+`RELEASE_PLEASE_TOKEN` the release starts it. Without one it stays silent, and somebody starts it by hand:
+`gh workflow run publish.yml --ref vX.Y.Z`. See [publish-pypi.md](publish-pypi.md). Do not also publish to
+PyPI from a job here.
 
 If you give the release a `token`, the tag push also starts any `on: push: tags` workflow. Keep only
 one publish path: delete the old tag-triggered workflow when you migrate, or the wheel is published twice.

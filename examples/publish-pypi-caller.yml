@@ -1,0 +1,60 @@
+# Publishes this repository's Python package to PyPI. Copy to .github/workflows/publish.yml unchanged,
+# except for the pin: every `<COMMIT_SHA>` is the same commit of datacrew-space/ci-workflows.
+#
+# The one choice a repository makes is the repository variable PYPI_PUBLISH_ENABLED. Unless it is
+# `true`, every job here is skipped. What to build and how to check it is decided in
+# datacrew-space/ci-workflows; see its docs/publish-pypi.md.
+#
+# Keep the file name `publish.yml` and the environment `pypi`: PyPI's trusted publisher names both.
+name: Publish
+
+on:
+  release:
+    types: [published]
+  # On a tag this publishes it, for a release that started no run. On a branch it only builds and checks.
+  workflow_dispatch:
+
+# One run per tag, and an upload in progress is never cancelled.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  runner:
+    if: vars.PYPI_PUBLISH_ENABLED == 'true'
+    uses: datacrew-space/ci-workflows/.github/workflows/select-runner.yml@<COMMIT_SHA>
+    permissions:
+      contents: read
+    with:
+      tooling-ref: <COMMIT_SHA>
+      select-runs-on: ${{ vars.CI_RUNS_ON }}
+      trusted-runs-on: ${{ vars.CI_RUNS_ON }}
+      trusted-actors: ${{ vars.CI_TRUSTED_ACTORS || '[]' }}
+
+  build:
+    needs: runner
+    uses: datacrew-space/ci-workflows/.github/workflows/python-package.yml@<COMMIT_SHA>
+    permissions:
+      contents: read
+      checks: read
+    with:
+      tooling-ref: <COMMIT_SHA>
+      runs-on: ${{ needs.runner.outputs.runs-on }}
+
+  # This job must stay in this file: PyPI does not accept a reusable workflow as the publisher.
+  publish:
+    needs: [runner, build]
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/${{ needs.build.outputs.name }}/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: datacrew-space/ci-workflows/actions/publish-pypi@<COMMIT_SHA>
+        with:
+          artifact: ${{ needs.build.outputs.artifact }}

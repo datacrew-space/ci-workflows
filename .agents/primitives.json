@@ -1,6 +1,13 @@
 {
   "items": [
     {
+      "kind": "action",
+      "name": "publish-pypi",
+      "path": "actions/publish-pypi/action.yml",
+      "summary": "Uploads the files built by python-package.yml to PyPI with trusted publishing, so no PyPI token is stored.",
+      "use": "uses: <repo>/actions/publish-pypi@<sha>"
+    },
+    {
       "kind": "agent",
       "name": "code-review-architect",
       "path": "agents/code-review-architect.md",
@@ -132,6 +139,13 @@
       "path": "scripts/check-private-terms.sh",
       "summary": "Refuses text that matches a private-terms denylist: names of private repositories, internal hostnames, account names, local path patterns, personal email domains.",
       "use": "run scripts/check-private-terms.sh from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
+      "name": "check_dist.py",
+      "path": "scripts/check_dist.py",
+      "summary": "Check the built files of a Python package before they are uploaded to PyPI.",
+      "use": "run scripts/check_dist.py from a checkout of the parent at the pinned commit"
     },
     {
       "kind": "script",
@@ -482,6 +496,13 @@
       "path": ".github/workflows/python-ci.yml",
       "summary": "Python CI (reusable) - Lint (pre-commit on all files) and test (uv + pytest) for a Python project that uses uv.",
       "use": "uses: <repo>/.github/workflows/python-ci.yml@<sha>"
+    },
+    {
+      "kind": "workflow",
+      "name": "python-package",
+      "path": ".github/workflows/python-package.yml",
+      "summary": "Python package (reusable) - Builds a Python package with uv and checks it for PyPI.",
+      "use": "uses: <repo>/.github/workflows/python-package.yml@<sha>"
     },
     {
       "kind": "workflow",

@@ -1,0 +1,165 @@
+name: Python package (reusable)
+
+# A reusable workflow. Builds a Python package with uv and checks it for PyPI. It never uploads: PyPI
+# does not accept a reusable workflow as a trusted publisher, so the upload is a job of the caller's own
+# file, whose one step is the action actions/publish-pypi. See docs/publish-pypi.md and
+# examples/publish-pypi-caller.yml.
+#
+# On a tag it waits for the caller's required check to be green on that commit, builds, checks that the
+# tag is `v` plus the version of the built files, and sets `publish` to `true`. On any other ref it builds
+# and checks the files, and leaves `publish` as `false`: a manual run on a branch rehearses the release.
+#
+# The name and version come from the built files, so a caller states nothing about its package.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: JSON runner label or label array, e.g. '"ubuntu-latest"' or '["self-hosted","linux"]'.
+        type: string
+        default: '"ubuntu-latest"'
+      required-check:
+        description: >-
+          Check that must be green on the tagged commit before anything is built. It is waited for up to
+          30 minutes, because a release is often tagged while the checks of its commit still run. Empty
+          skips this.
+        type: string
+        default: ci-ok
+      python-version:
+        description: Python version for uv.
+        type: string
+        default: "3.13"
+      uv-version:
+        description: uv version to install (pinned so runs are reproducible).
+        type: string
+        default: "0.13.7"
+      working-directory:
+        description: Directory of the package (its pyproject.toml).
+        type: string
+        default: "."
+      tooling-ref:
+        description: Ref (use a commit SHA) of this repository to take the scripts from.
+        type: string
+        default: main
+    outputs:
+      name:
+        description: Project name of the built files
+        value: ${{ jobs.build.outputs.name }}
+      version:
+        description: Version of the built files
+        value: ${{ jobs.build.outputs.version }}
+      artifact:
+        description: Name of the workflow artifact that holds the built files
+        value: ${{ jobs.build.outputs.artifact }}
+      publish:
+        description: "'true' only for a run on a tag that passed every check; gate the upload job on it"
+        value: ${{ jobs.build.outputs.publish }}
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read # to read the required check of the tagged commit
+    outputs:
+      name: ${{ steps.check.outputs.name }}
+      version: ${{ steps.check.outputs.version }}
+      artifact: ${{ steps.names.outputs.artifact }}
+      publish: ${{ github.ref_type == 'tag' && 'true' || 'false' }}
+    steps:
+      # A pull request runs code nobody has reviewed; a release never starts from one.
+      - name: Allow only release, push and workflow_dispatch
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          case "$EVENT_NAME" in
+            release|push|workflow_dispatch) ;;
+            *) echo "::error::This workflow does not run on the event '$EVENT_NAME'."; exit 1 ;;
+          esac
+
+      - name: Checkout the scripts (this tooling repository, not the caller)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: datacrew-space/ci-workflows
+          ref: ${{ inputs.tooling-ref }}
+          path: ci-tooling
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Checkout the package
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: package
+          persist-credentials: false
+
+      # No cache: a release is built from the tag and nothing else.
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          python-version: ${{ inputs.python-version }}
+          enable-cache: false
+
+      # Missing or still running is retried; red fails at once.
+      - name: Require the check to be green on the tagged commit
+        if: github.ref_type == 'tag' && inputs.required-check != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          CHECK: ${{ inputs.required-check }}
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            rc=0
+            uv run --no-project python -I ci-tooling/scripts/check_required_green.py --fetch "$REPO" "$SHA" "$CHECK" || rc=$?
+            if [ "$rc" -ne 2 ]; then exit "$rc"; fi
+            echo "attempt $attempt: not decided yet; waiting"
+            sleep 30
+          done
+          echo "::error::The required check was never green on ${SHA:0:7}, so nothing is published."
+          exit 1
+
+      - name: Name the files of this run
+        id: names
+        env:
+          DIST: ${{ runner.temp }}/python-package-dist
+        shell: bash
+        run: |
+          rm -rf "$DIST"
+          {
+            echo "dist=$DIST"
+            # One name per attempt: a re-run of the whole workflow must not meet its earlier upload.
+            echo "artifact=ci-workflows-python-package-${GITHUB_RUN_ATTEMPT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build the sdist and the wheel
+        env:
+          DIST: ${{ steps.names.outputs.dist }}
+          PACKAGE_DIR: package/${{ inputs.working-directory }}
+        shell: bash
+        run: uv build --out-dir "$DIST" "$PACKAGE_DIR"
+
+      - name: Check the built files
+        id: check
+        env:
+          DIST: ${{ steps.names.outputs.dist }}
+        shell: bash
+        run: |
+          args=("$DIST")
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then args+=("--tag=$GITHUB_REF_NAME"); fi
+          uv run --no-project python -I ci-tooling/scripts/check_dist.py "${args[@]}"
+
+      - name: Upload the files for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: |
+            ${{ steps.names.outputs.dist }}/*.whl
+            ${{ steps.names.outputs.dist }}/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
