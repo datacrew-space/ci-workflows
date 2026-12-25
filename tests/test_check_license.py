@@ -138,8 +138,8 @@ def test_the_lint_job_runs_the_pinned_check_for_this_organization_only():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="runs the step's bash script")
-@pytest.mark.parametrize(("private", "code"), [("false", 1), ("true", 0), ("", 0)])
-def test_the_lint_step_requires_a_licence_only_when_public(tmp_path, private, code):
+@pytest.mark.parametrize(("private", "code"), [("false", 1), ("true", 0), ("", 1)])
+def test_the_lint_step_requires_a_licence_unless_private(tmp_path, private, code):
     (step,) = [step for step in lint_steps() if step.get("name") == "Check the licence"]
     (tmp_path / "ci-config").symlink_to(ROOT)
     repo = tmp_path / "repo"
