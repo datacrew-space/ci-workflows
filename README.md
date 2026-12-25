@@ -335,10 +335,10 @@ no drafts, no pull request into another branch, and no pull request in a GitHub 
 pull request, whatever the protection says. If the protection cannot be read, or does not meet the policy, nothing is
 armed, and the job summary says why. A refused merge or a refused disarm is a notice, never a failed review.
 The decision is [`scripts/review_auto_merge.py`](scripts/review_auto_merge.py) (tests in
-`tests/test_review_auto_merge.py`). The `Mint the auto-merge token` step asks the review App for `pull-requests`
-write only; `contents` write stays with the push token. Whether GitHub accepts arming on that grant alone is not
-yet proven: the first live run on a consumer repository must show it. If it is refused, the step's notice says so
-and nothing is armed.
+`tests/test_review_auto_merge.py`). The `Mint the auto-merge token` step asks the review App for `pull-requests` and `contents` write, limited to the
+calling repository. It is a separate token, passed only to the two auto-merge calls (the report and carry steps).
+Whether GitHub accepts arming on that grant is not yet proven: the first live run on a consumer repository must
+show it. If it is refused, the step's notice says so and nothing is armed.
 
 It does not run when the gate skips the review on an unchanged head that already has a verdict (see above). A pull
 request approved as a draft is never armed, because the loop does not review drafts. Repositories that also use the

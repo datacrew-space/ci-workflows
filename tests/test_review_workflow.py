@@ -107,14 +107,31 @@ def test_agent_tokens_cannot_write_contents_or_statuses(jobs, job, step_id):
     assert step(jobs[job], step_id)["with"].get("permission-contents") == "read"
 
 
-def test_only_the_push_token_can_write_contents(jobs):
-    writers = [
+def test_only_the_push_and_merge_tokens_can_write_contents(jobs):
+    """Two writers: the push token (commits the fix) and the auto-merge token (arms and disarms auto-merge)."""
+    writers = {
         (name, s["id"])
         for name, job in jobs.items()
         for s in job["steps"]
         if s.get("with", {}).get("permission-contents") == "write"
-    ]
-    assert writers == [("push", "push-token")]
+    }
+    assert writers == {("push", "push-token"), ("report", "merge-token")}
+
+
+def test_the_report_job_has_no_agent_step_and_the_merge_token_reaches_only_the_auto_merge_calls(jobs):
+    report = jobs["report"]
+    assert not any("claude-code-action" in str(s.get("uses", "")) for s in report["steps"])
+    holders = {
+        s["name"]
+        for s in report["steps"]
+        if "steps.merge-token.outputs.token" in str(s.get("env", {}))
+    }
+    # Only the report step and the carry step pass the token, and only to the auto-merge script calls.
+    assert holders == {"Report the round on the PR", "Carry the verdict to the new head"}
+    for name in holders:
+        s = next(x for x in report["steps"] if x.get("name") == name)
+        assert 'GH_TOKEN="$MERGE_TOKEN" GH_REPO=' in s["run"]
+        assert s["run"].count("MERGE_TOKEN") == 1  # the one auto-merge call, not the labels, statuses or comments
 
 
 def test_agent_steps_never_see_the_writer_tokens(jobs):
