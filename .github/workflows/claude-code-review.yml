@@ -1374,10 +1374,12 @@ jobs:
       # minted apart from the orchestrator token, so a missing grant here cannot stop the verdict below, and
       # it is passed only to the two auto-merge calls in the report and carry steps. Limited to this repo.
       # The writers allowed are listed in test_only_the_push_and_merge_tokens_can_write_contents.
+      # continue-on-error is safe here: if the mint fails, the token output is empty, the auto-merge call
+      # fails without a token, and nothing is armed. The verdict above is already set.
       - name: Mint the auto-merge token
         id: merge-token
         continue-on-error: true
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ env.CI_REVIEW_ORCHESTRATOR_APP_ID }}
           private-key: ${{ env.CI_REVIEW_ORCHESTRATOR_PRIVATE_KEY }}
