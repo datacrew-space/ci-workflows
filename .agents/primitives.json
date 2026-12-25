@@ -317,6 +317,13 @@
     },
     {
       "kind": "script",
+      "name": "review_auto_merge.py",
+      "path": "scripts/review_auto_merge.py",
+      "summary": "Arm GitHub auto-merge when the review loop approves a pull request; disarm it on any red outcome.",
+      "use": "run scripts/review_auto_merge.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "run-python.sh",
       "path": "scripts/run-python.sh",
       "summary": "Runs a Python hook script with the caller's interpreter. pre-commit's `language: script` runs this file directly, and the docs hooks need the repository's own environment (docs-python-imports imports the documented package), not an isolated one.",

@@ -1369,10 +1369,24 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
 
+      # A separate token for arming and disarming auto-merge (pull-requests write only: contents write
+      # stays with the push token, see test_only_the_push_token_can_write_contents). It is minted apart
+      # from the orchestrator token, so a missing grant here cannot stop the verdict below.
+      - name: Mint the auto-merge token
+        id: merge-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ env.CI_REVIEW_ORCHESTRATOR_APP_ID }}
+          private-key: ${{ env.CI_REVIEW_ORCHESTRATOR_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
+
       - name: Report the round on the PR
         if: ${{ needs.claude-review.result != 'skipped' }}
         env:
           GH_TOKEN: ${{ steps.orchestrator-token.outputs.token }}
+          MERGE_TOKEN: ${{ steps.merge-token.outputs.token }}
           REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -1420,6 +1434,13 @@ jobs:
           fi
           gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
 
+          # 5. Auto-merge on approval, last, so the label above is already set. It arms only when the default
+          #    branch requires ci-ok and a review-verdict pinned to the review App, and disarms on any red
+          #    outcome. Its notice goes to the job summary. It never fails the step: the verdict is set.
+          GH_TOKEN="$MERGE_TOKEN" GH_REPO="$REPO" OUTCOME="$state" SHA="$SHA" PR_NUMBER="$PR_NUMBER" \
+            python3 "$TOOLING/scripts/review_auto_merge.py" >> "$GITHUB_STEP_SUMMARY" 2>&1 \
+            || echo "::warning::auto-merge step could not run; nothing was armed" >&2
+
       # The review was skipped because only clean merges of the base came since a head the orchestrator
       # approved (decided in `gate`). Set success on the new head, name the commit it came from, and say
       # so in the same "Review loop" comment form as a review. The success is only ever carried, never
@@ -1435,6 +1456,7 @@ jobs:
           CARRIED: ${{ needs.gate.outputs.carried }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           AUTO_MERGE_LABEL: ${{ inputs.auto-merge-label }}
+          MERGE_TOKEN: ${{ steps.merge-token.outputs.token }}
         run: |
           set -eu
           if ! [[ "$CARRIED" =~ ^[0-9a-f]{40}$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -1449,3 +1471,7 @@ jobs:
           gh api "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
           bash "$TOOLING/scripts/review-automerge-label.sh" "$REPO" "$PR_NUMBER" \
             "$AUTO_MERGE_LABEL" success
+          # Auto-merge on approval, as in the report step above: a notice, never a failure.
+          GH_TOKEN="$MERGE_TOKEN" GH_REPO="$REPO" OUTCOME=success SHA="$SHA" PR_NUMBER="$PR_NUMBER" \
+            python3 "$TOOLING/scripts/review_auto_merge.py" >> "$GITHUB_STEP_SUMMARY" 2>&1 \
+            || echo "::warning::auto-merge step could not run; nothing was armed" >&2

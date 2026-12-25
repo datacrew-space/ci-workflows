@@ -327,6 +327,24 @@ success (including a carried verdict) and removes it on any red outcome. The aut
 arms or disarms GitHub's native auto-merge. The label is intent only: branch protection must require
 `ci-ok` and `review-verdict`, or the label could merge a PR whose review is still pending.
 
+**Auto-merge on approval (no label, no caller file).** When the review approves, the report job also arms GitHub's
+native auto-merge on the pull request, for every approved pull request, not only Renovate's. It arms only when the
+default branch requires `ci-ok` **and** `review-verdict` pinned to the review App (app id `5731686`). An unpinned
+`review-verdict` does not count, because any token could post one. The rules are the ones in `scripts/auto_merge.py`:
+no drafts, no pull request into another branch, and no pull request in a GitHub stack. Any red outcome disarms an armed
+pull request, whatever the protection says. If the protection cannot be read, or does not meet the policy, nothing is
+armed, and the job summary says why. A refused merge or a refused disarm is a notice, never a failed review.
+The decision is [`scripts/review_auto_merge.py`](scripts/review_auto_merge.py) (tests in
+`tests/test_review_auto_merge.py`). The `Mint the auto-merge token` step asks the review App for `pull-requests`
+write only; `contents` write stays with the push token. Whether GitHub accepts arming on that grant alone is not
+yet proven: the first live run on a consumer repository must show it. If it is refused, the step's notice says so
+and nothing is armed.
+
+It does not run when the gate skips the review on an unchanged head that already has a verdict (see above). A pull
+request approved as a draft is never armed, because the loop does not review drafts. Repositories that also use the
+`auto-merge-label` caller keep working: the label is set before the arm call, and the caller arms only what the label
+allows.
+
 **Inputs.** `runs-on`, `tooling-ref`, `label` (default `automerge`), `merge-method` (`squash`, `merge` or
 `rebase`; default `squash`), `app-token` (default false), `secret-source` (`github` or `infisical`),
 the Infisical coordinates, `app-id-secret` and `app-private-key-secret`.
