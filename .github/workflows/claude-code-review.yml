@@ -1373,7 +1373,7 @@ jobs:
       # branch protection of a private repo needs contents read; the write is for the merge itself). It is
       # minted apart from the orchestrator token, so a missing grant here cannot stop the verdict below, and
       # it is passed only to the two auto-merge calls in the report and carry steps. Limited to this repo.
-      # The writers allowed are listed in test_only_the_push_token_can_write_contents.
+      # The writers allowed are listed in test_only_the_push_and_merge_tokens_can_write_contents.
       - name: Mint the auto-merge token
         id: merge-token
         continue-on-error: true
