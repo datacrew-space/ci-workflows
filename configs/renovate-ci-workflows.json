@@ -35,6 +35,12 @@
       "groupSlug": "ci-workflows-pins",
       "automerge": false,
       "labels": ["dependencies", "ci-workflows"]
+    },
+    {
+      "description": "Python images stay on the 3.13 line (the repository standard, python-ci.yml's default). Patch and digest updates within 3.13 still come; 3.14 and later wait until the standard moves. See docs/renovate.md.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python", "docker.io/library/python"],
+      "allowedVersions": "/^3\\.13(\\.\\d+)?(-[A-Za-z0-9.-]+)?$/"
     }
   ]
 }
