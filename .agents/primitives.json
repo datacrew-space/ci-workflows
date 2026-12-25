@@ -177,6 +177,13 @@
     },
     {
       "kind": "script",
+      "name": "check_license.py",
+      "path": "scripts/check_license.py",
+      "summary": "Require the organization's standard licence at the root of a repository.",
+      "use": "run scripts/check_license.py from a checkout of the parent at the pinned commit"
+    },
+    {
+      "kind": "script",
       "name": "check_public_readiness.py",
       "path": "scripts/check_public_readiness.py",
       "summary": "Readiness checks to run before a private repository becomes public.",
