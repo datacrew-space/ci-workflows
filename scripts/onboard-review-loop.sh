@@ -596,7 +596,7 @@ unset INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET
 # set_coordinate NAME VALUE: set the repository variable unless it holds another value and the answer is no.
 set_coordinate() {
   local name="$1" value="$2" current
-  current="$(gh variable get "$name" 2>/dev/null || true)"
+  current="$(gh api "repos/$REPO/actions/variables/$name" --jq .value 2>/dev/null || true)"
   if [[ -n "$current" && "$current" != "$value" ]]; then
     warn "$REPO already has variable $name set to another value. Other workflows may read it."
     if ! confirm "Overwrite $name?"; then
@@ -664,7 +664,7 @@ if (( SECRETS_FAILED || COORDS_FAILED )); then
   warn "A repository secret or variable was not set, so the loop would fail on its first run. Do not merge the caller yet."
   SKIPPED+=("Do not merge the caller until the missing secrets and variables are set (see above); a run with an empty one fails")
 fi
-_switch="$(gh variable get "$VARIABLE_NAME" 2>/dev/null || true)"
+_switch="$(gh api "repos/$REPO/actions/variables/$VARIABLE_NAME" --jq .value 2>/dev/null || true)"
 if [[ "$_switch" == false ]]; then
   warn "$REPO has $VARIABLE_NAME=false, so the reviewer stays off."
   if confirm "Delete $VARIABLE_NAME so the reviewer is on?"; then

@@ -35,10 +35,14 @@ case "$1 $2" in
   "variable set")
     if [ -n "${STUB_VAR_SET_FAIL:-}" ] && [ "$3" = "$STUB_VAR_SET_FAIL" ]; then echo "HTTP 403" >&2; exit 1; fi
     exit 0 ;;
-  "variable get")
-    for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "$3" ]; then echo "${kv#*=}"; exit 0; fi; done
-    exit 1 ;;
 esac
+if [ "$1" = api ]; then
+  case "$2" in
+    repos/*/*actions/variables/*)
+      for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "${2##*/}" ]; then echo "${kv#*=}"; exit 0; fi; done
+      exit 1 ;;
+  esac
+fi
 case "$*" in
   *%5Bbot%5D*) if [ -n "${STUB_BOT_MISSING:-}" ]; then echo "HTTP 404" >&2; exit 1; fi; echo 4242 ;;
   api\ users/*) echo User ;;
@@ -164,7 +168,9 @@ def test_happy_path_sets_both_secrets_over_stdin_and_never_on_argv(run):
     assert run.stdin_of("INFISICAL_CLIENT_SECRET") == CLIENT_SECRET
     assert CLIENT_ID not in run.calls() and CLIENT_SECRET not in run.calls()
     assert CLIENT_ID not in proc.stdout + proc.stderr and CLIENT_SECRET not in proc.stdout + proc.stderr
-    assert "CI_CODE_REVIEWER_ENABLED" not in run.calls().replace("variable get CI_CODE_REVIEWER_ENABLED", "")
+    assert "CI_CODE_REVIEWER_ENABLED" not in run.calls().replace(
+        "actions/variables/CI_CODE_REVIEWER_ENABLED", ""
+    )
     assert run.caller.is_file()
 
 
@@ -216,6 +222,27 @@ def test_an_unset_true_or_other_switch_is_left_alone_and_not_asked_about(run, va
     assert "variable delete" not in run.calls()
     assert "variable set CI_CODE_REVIEWER_ENABLED" not in run.calls()
     assert "Delete CI_CODE_REVIEWER_ENABLED" not in proc.stdout
+
+
+def test_every_variable_read_goes_through_the_api_and_never_with_gh_variable_get(run):
+    """gh 2.46.0 has no `gh variable get`: both reads must be API GETs or the wizard sees nothing."""
+    proc = run.go(answers(run, delete_off="n"), variables="CI_CODE_REVIEWER_ENABLED=false")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    calls = run.calls()
+    assert "gh api repos/o/r/actions/variables/INFISICAL_DOMAIN" in calls
+    assert "gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in calls
+    assert "gh variable get" not in calls
+
+
+@pytest.mark.parametrize("value", ["false", "true"])
+def test_the_switch_read_decides_which_question_is_asked(run, value):
+    """The switch is read once through the API and drives the next prompt. A wrong read is silent: the
+    wizard asks the wrong question and finishes clean, so the read itself is the behaviour under test."""
+    proc = run.go(answers(run, delete_off="n"), variables=f"CI_CODE_REVIEWER_ENABLED={value}")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    asked_delete = "Delete CI_CODE_REVIEWER_ENABLED" in proc.stdout
+    assert asked_delete is (value == "false"), proc.stdout
+    assert f"gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in run.calls()
 
 
 def test_a_false_switch_is_deleted_after_a_yes(run):

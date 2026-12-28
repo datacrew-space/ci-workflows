@@ -5,7 +5,7 @@
 #   MISSING   the item is absent or wrong (a required one makes the exit status non-zero)
 #   UNKNOWN   a GitHub call failed, so nothing can be said (also makes a required item fail the run)
 #   WARN/INFO a leftover, a template in use, or a choice (never fails the run)
-# It calls only `gh secret list`, `gh variable list|get` and read-only `gh api` GETs. It asks for secret
+# It calls only `gh secret list`, `gh variable list` and read-only `gh api` GETs. It asks for secret
 # NAMES, never values, and prints no value except the variable CI_CODE_REVIEWER_ENABLED.
 # The reviewer is ON by default: CI_CODE_REVIEWER_ENABLED unset, `true` or any other value is on (PASS);
 # only `false` turns it off, which is a WARN (it never fails the run, since off is a legitimate choice;
@@ -113,7 +113,7 @@ if (( ! VARS_OK )); then
 else
   # A repository variable overrides an organization one of the same name, as in a workflow's `vars`.
   if grep -Fxq CI_CODE_REVIEWER_ENABLED <<<"$VAR_NAMES"; then
-    gh_try variable get CI_CODE_REVIEWER_ENABLED --repo "$REPO"
+    gh_try api "repos/$REPO/actions/variables/CI_CODE_REVIEWER_ENABLED" --jq .value
     if (( RC != 0 )); then
       report UNKNOWN "variable CI_CODE_REVIEWER_ENABLED" "could not read it" required
     else

@@ -25,13 +25,13 @@ not_found() { echo "HTTP 404: Not Found" >&2; exit 1; }
 case "$1 $2" in
   "secret list") fails secrets; for n in ${STUB_SECRETS:-}; do echo "$n"; done; exit 0 ;;
   "variable list") fails variables; for kv in ${STUB_VARS:-}; do echo "${kv%%=*}"; done; exit 0 ;;
-  "variable get")
-    for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "$3" ]; then echo "${kv#*=}"; exit 0; fi; done
-    not_found ;;
 esac
 if [ "$1" = api ]; then
   case "$2" in
     repos/o/r/actions/organization-secrets) fails orgsecrets; for n in ${STUB_ORG_SECRETS:-}; do echo "$n"; done; exit 0 ;;
+    repos/o/r/actions/variables/*)
+      for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "${2##*/}" ]; then echo "${kv#*=}"; exit 0; fi; done
+      not_found ;;
     repos/o/r/actions/organization-variables)
       fails orgvars
       case "$*" in
@@ -151,10 +151,10 @@ def test_it_is_read_only_and_never_prints_a_value(check):
     assert code == 0
     assert SENTINEL not in out + err  # a variable value is not shown
     for line in check.calls().splitlines():
-        assert line.startswith(("gh secret list", "gh variable list", "gh variable get", "gh api ")), line
+        assert line.startswith(("gh secret list", "gh variable list", "gh api ")), line
         assert " set" not in line and "delete" not in line and "-X" not in line and "--method" not in line
-    assert "variable get CI_CODE_REVIEWER_ENABLED" not in check.calls()  # unset: nothing to read
-    assert "variable get INFISICAL_DOMAIN" not in check.calls()
+    assert "actions/variables/CI_CODE_REVIEWER_ENABLED" not in check.calls()  # unset: nothing to read
+    assert "actions/variables/INFISICAL_DOMAIN" not in check.calls()
 
 
 @pytest.mark.parametrize("name", ["INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"])
@@ -196,6 +196,35 @@ def test_a_false_switch_is_reported_off_as_a_warning_that_does_not_fail_the_run(
     assert code == 0, out
     assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "WARN"
     assert "reviewer is off" in switch_line(out)
+
+
+def test_the_repository_switch_is_read_through_the_api_and_never_with_gh_variable_get(check):
+    """gh 2.46.0 has no `gh variable get`: the read must be an API GET, or the item goes UNKNOWN."""
+    code, out, _ = check(
+        caller_body=caller_text(), variables=f"{GOOD['variables']} CI_CODE_REVIEWER_ENABLED=true"
+    )
+    assert code == 0, out
+    assert "gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in check.calls()
+    assert "gh variable get" not in check.calls()
+
+
+def test_a_repository_variable_is_reported_from_the_list_and_read_for_its_value_only_when_needed(check):
+    """`gh variable list` gives names, not values. Every variable is a PASS on its name alone; the API
+    read happens only for CI_CODE_REVIEWER_ENABLED, and never for the rest."""
+    code, out, _ = check(caller_body=caller_text())
+    assert code == 0, out
+    for name in ("INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG"):
+        assert status_of(out, f"variable {name}") == "PASS"
+    assert "gh api repos/o/r/actions/variables/INFISICAL_DOMAIN" not in check.calls()
+    assert "gh api repos/o/r/actions/variables/INFISICAL_PROJECT_SLUG" not in check.calls()
+
+
+def test_a_required_variable_absent_from_both_lists_is_missing_and_fails_the_run(check):
+    """`gh variable list` reports names only. A required name in neither list is MISSING, and a
+    MISSING required item makes the exit status non-zero — a green run cannot hide it."""
+    code, out, _ = check(caller_body=caller_text(), variables="INFISICAL_PROJECT_SLUG=proj")
+    assert status_of(out, "variable INFISICAL_DOMAIN") == "MISSING", out
+    assert code != 0, out
 
 
 def test_an_organization_false_switch_is_off_and_a_repository_value_overrides_it(check):
