@@ -25,13 +25,13 @@ not_found() { echo "HTTP 404: Not Found" >&2; exit 1; }
 case "$1 $2" in
   "secret list") fails secrets; for n in ${STUB_SECRETS:-}; do echo "$n"; done; exit 0 ;;
   "variable list") fails variables; for kv in ${STUB_VARS:-}; do echo "${kv%%=*}"; done; exit 0 ;;
-  "variable get")
-    for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "$3" ]; then echo "${kv#*=}"; exit 0; fi; done
-    not_found ;;
 esac
 if [ "$1" = api ]; then
   case "$2" in
     repos/o/r/actions/organization-secrets) fails orgsecrets; for n in ${STUB_ORG_SECRETS:-}; do echo "$n"; done; exit 0 ;;
+    repos/o/r/actions/variables/*)
+      for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "${2##*/}" ]; then echo "${kv#*=}"; exit 0; fi; done
+      not_found ;;
     repos/o/r/actions/organization-variables)
       fails orgvars
       case "$*" in
@@ -151,10 +151,10 @@ def test_it_is_read_only_and_never_prints_a_value(check):
     assert code == 0
     assert SENTINEL not in out + err  # a variable value is not shown
     for line in check.calls().splitlines():
-        assert line.startswith(("gh secret list", "gh variable list", "gh variable get", "gh api ")), line
+        assert line.startswith(("gh secret list", "gh variable list", "gh api ")), line
         assert " set" not in line and "delete" not in line and "-X" not in line and "--method" not in line
-    assert "variable get CI_CODE_REVIEWER_ENABLED" not in check.calls()  # unset: nothing to read
-    assert "variable get INFISICAL_DOMAIN" not in check.calls()
+    assert "actions/variables/CI_CODE_REVIEWER_ENABLED" not in check.calls()  # unset: nothing to read
+    assert "actions/variables/INFISICAL_DOMAIN" not in check.calls()
 
 
 @pytest.mark.parametrize("name", ["INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"])

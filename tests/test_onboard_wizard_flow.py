@@ -35,10 +35,14 @@ case "$1 $2" in
   "variable set")
     if [ -n "${STUB_VAR_SET_FAIL:-}" ] && [ "$3" = "$STUB_VAR_SET_FAIL" ]; then echo "HTTP 403" >&2; exit 1; fi
     exit 0 ;;
-  "variable get")
-    for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "$3" ]; then echo "${kv#*=}"; exit 0; fi; done
-    exit 1 ;;
 esac
+if [ "$1" = api ]; then
+  case "$2" in
+    repos/*/*actions/variables/*)
+      for kv in ${STUB_VARS:-}; do if [ "${kv%%=*}" = "${2##*/}" ]; then echo "${kv#*=}"; exit 0; fi; done
+      exit 1 ;;
+  esac
+fi
 case "$*" in
   *%5Bbot%5D*) if [ -n "${STUB_BOT_MISSING:-}" ]; then echo "HTTP 404" >&2; exit 1; fi; echo 4242 ;;
   api\ users/*) echo User ;;
@@ -164,7 +168,9 @@ def test_happy_path_sets_both_secrets_over_stdin_and_never_on_argv(run):
     assert run.stdin_of("INFISICAL_CLIENT_SECRET") == CLIENT_SECRET
     assert CLIENT_ID not in run.calls() and CLIENT_SECRET not in run.calls()
     assert CLIENT_ID not in proc.stdout + proc.stderr and CLIENT_SECRET not in proc.stdout + proc.stderr
-    assert "CI_CODE_REVIEWER_ENABLED" not in run.calls().replace("variable get CI_CODE_REVIEWER_ENABLED", "")
+    assert "CI_CODE_REVIEWER_ENABLED" not in run.calls().replace(
+        "actions/variables/CI_CODE_REVIEWER_ENABLED", ""
+    )
     assert run.caller.is_file()
 
 
