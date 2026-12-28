@@ -224,6 +224,16 @@ def test_an_unset_true_or_other_switch_is_left_alone_and_not_asked_about(run, va
     assert "Delete CI_CODE_REVIEWER_ENABLED" not in proc.stdout
 
 
+def test_every_variable_read_goes_through_the_api_and_never_with_gh_variable_get(run):
+    """gh 2.46.0 has no `gh variable get`: both reads must be API GETs or the wizard sees nothing."""
+    proc = run.go(answers(run, delete_off="n"), variables="CI_CODE_REVIEWER_ENABLED=false")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    calls = run.calls()
+    assert "gh api repos/o/r/actions/variables/INFISICAL_DOMAIN" in calls
+    assert "gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in calls
+    assert "gh variable get" not in calls
+
+
 def test_a_false_switch_is_deleted_after_a_yes(run):
     proc = run.go(answers(run, delete_off="y"), variables="CI_CODE_REVIEWER_ENABLED=false")
     assert proc.returncode == 0, proc.stdout + proc.stderr
