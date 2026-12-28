@@ -234,6 +234,17 @@ def test_every_variable_read_goes_through_the_api_and_never_with_gh_variable_get
     assert "gh variable get" not in calls
 
 
+@pytest.mark.parametrize("value", ["false", "true"])
+def test_the_switch_read_decides_which_question_is_asked(run, value):
+    """The switch is read once through the API and drives the next prompt. A wrong read is silent: the
+    wizard asks the wrong question and finishes clean, so the read itself is the behaviour under test."""
+    proc = run.go(answers(run, delete_off="n"), variables=f"CI_CODE_REVIEWER_ENABLED={value}")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    asked_delete = "Delete CI_CODE_REVIEWER_ENABLED" in proc.stdout
+    assert asked_delete is (value == "false"), proc.stdout
+    assert f"gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in run.calls()
+
+
 def test_a_false_switch_is_deleted_after_a_yes(run):
     proc = run.go(answers(run, delete_off="y"), variables="CI_CODE_REVIEWER_ENABLED=false")
     assert proc.returncode == 0, proc.stdout + proc.stderr

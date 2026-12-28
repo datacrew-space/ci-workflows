@@ -208,6 +208,25 @@ def test_the_repository_switch_is_read_through_the_api_and_never_with_gh_variabl
     assert "gh variable get" not in check.calls()
 
 
+def test_a_repository_variable_is_reported_from_the_list_and_read_for_its_value_only_when_needed(check):
+    """`gh variable list` gives names, not values. Every variable is a PASS on its name alone; the API
+    read happens only for CI_CODE_REVIEWER_ENABLED, and never for the rest."""
+    code, out, _ = check(caller_body=caller_text())
+    assert code == 0, out
+    for name in ("INFISICAL_DOMAIN", "INFISICAL_PROJECT_SLUG"):
+        assert status_of(out, f"variable {name}") == "PASS"
+    assert "gh api repos/o/r/actions/variables/INFISICAL_DOMAIN" not in check.calls()
+    assert "gh api repos/o/r/actions/variables/INFISICAL_PROJECT_SLUG" not in check.calls()
+
+
+def test_a_required_variable_absent_from_both_lists_is_missing_and_fails_the_run(check):
+    """`gh variable list` reports names only. A required name in neither list is MISSING, and a
+    MISSING required item makes the exit status non-zero — a green run cannot hide it."""
+    code, out, _ = check(caller_body=caller_text(), variables="INFISICAL_PROJECT_SLUG=proj")
+    assert status_of(out, "variable INFISICAL_DOMAIN") == "MISSING", out
+    assert code != 0, out
+
+
 def test_an_organization_false_switch_is_off_and_a_repository_value_overrides_it(check):
     code, out, _ = check(caller_body=caller_text(), org_vars="CI_CODE_REVIEWER_ENABLED=false")
     assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "WARN" and "organization" in switch_line(out)
