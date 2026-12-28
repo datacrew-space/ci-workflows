@@ -170,3 +170,82 @@ def test_preset_does_not_replace_the_repository_config():
     for rule in config["packageRules"]:
         assert rule.get("automerge", False) is False
         assert "schedule" not in rule
+
+
+# ---- Python image limit ---------------------------------------------------------------------------
+#
+# Renovate's config:recommended has no ceiling, so it proposed python 3.14 and 3.15 image bumps in
+# consumer repositories. The shared preset limits the official python image to the 3.13 line. These
+# tests run the rule's own allowedVersions regex over the tags in use, and check which rule it is.
+
+PYTHON_IMAGE_NAMES = {"python", "docker.io/library/python"}
+
+
+def python_rule() -> dict:
+    matches = [
+        rule
+        for rule in preset()["packageRules"]
+        if PYTHON_IMAGE_NAMES & set(rule.get("matchPackageNames", []))
+    ]
+    assert len(matches) == 1, "exactly one rule limits the python image"
+    return matches[0]
+
+
+def python_allowed(tag: str) -> bool:
+    """Apply the rule's allowedVersions regex to a tag, as Renovate does: /.../ is a regex, full match."""
+    pattern = python_rule()["allowedVersions"]
+    assert pattern.startswith("/") and pattern.endswith("/"), pattern
+    return re.fullmatch(pattern[1:-1], tag) is not None
+
+
+def test_the_python_rule_is_for_docker_images_only():
+    rule = python_rule()
+    assert rule["matchDatasources"] == ["docker"]
+    assert set(rule["matchPackageNames"]) == PYTHON_IMAGE_NAMES
+
+
+def test_python_313_patch_and_flavour_tags_are_allowed():
+    # The tag forms used in the consumer repositories, and a patch bump on each.
+    for tag in (
+        "3.13",
+        "3.13-slim-trixie",
+        "3.13.5-slim-bookworm",
+        "3.13.18-slim-bookworm",
+        "3.13.18",
+        "3.13.19-alpine",
+    ):
+        assert python_allowed(tag), tag
+
+
+def test_python_314_and_315_are_blocked_in_every_tag_form():
+    for tag in (
+        "3.14",
+        "3.14-slim-trixie",
+        "3.14.0-slim-bookworm",
+        "3.15",
+        "3.15-slim-trixie",
+        "3.15.0-slim-bookworm",
+        "3.15.1",
+    ):
+        assert not python_allowed(tag), tag
+
+
+def test_python_312_and_older_majors_are_blocked():
+    # A limit with a lower bound would be a second rule. Only the ceiling is asked for here.
+    assert not python_allowed("3.130")
+    assert not python_allowed("4.0")
+    assert not python_allowed("3.1-slim")
+
+
+def test_the_limit_does_not_match_a_prefix_or_suffix_of_another_version():
+    assert not python_allowed("3.135")
+    assert not python_allowed("13.13")
+    assert not python_allowed("x3.13")
+
+
+def test_the_python_rule_does_not_touch_other_images():
+    # Other images are governed by the rest of the preset (unchanged) and by their own rules.
+    rule = python_rule()
+    assert "node" not in rule["matchPackageNames"]
+    assert "matchManagers" not in rule  # the rule is about the image, not the manager
+    assert "allowedVersions" in rule and "automerge" not in rule

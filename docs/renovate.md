@@ -63,6 +63,25 @@ When they differ the step fails with an error that says to copy the pinned file 
 There is no automation for the copy. The failing check is the signal, and the pull request is not merged
 until the copy matches.
 
+## Python image limit (3.13)
+
+The preset limits the official `python` Docker image to the 3.13 line: `allowedVersions` is
+`/^3\.13(\.\d+)?(-[A-Za-z0-9.-]+)?$/`, on the `docker` datasource, for the names `python` and
+`docker.io/library/python`. Renovate's `config:recommended` has no ceiling, so consumer repositories were
+offered 3.14 and 3.15 image bumps.
+
+Why the limit exists: the repository standard is Python 3.13, and `python-ci.yml` defaults to `3.13`. A
+bump to 3.14 would move the images without moving the workflow's default, so the two would disagree. The
+rule keeps every 3.13 patch and flavour tag (`3.13`, `3.13-slim-trixie`, `3.13.18-slim-bookworm`) and
+digest updates, and blocks the later minors in every tag form.
+
+What lifts it: a decision by Jae to raise the Python standard. The lift is one change, in the same pull
+request: move the `python-ci.yml` default, the `allowedVersions` in `configs/renovate-ci-workflows.json`,
+and the 3.13 expectations in `tests/test_renovate_preset.py`. Do not remove the rule alone: the default and
+the images would then disagree again.
+
+The rule covers only the image. Other Python version fields are not covered here.
+
 ## Tests
 
 `tests/test_renovate_preset.py` runs the preset's patterns over a sample workflow and pre-commit file and
