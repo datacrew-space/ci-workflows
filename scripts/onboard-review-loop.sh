@@ -232,7 +232,7 @@ app_perms() {
   case "$1" in
     ci-code-reviewer)        echo "contents:read pull-requests:write issues:read checks:read actions:read statuses:read" ;;
     ci-review-responder)     echo "contents:write pull-requests:write issues:write checks:read actions:read statuses:read" ;;
-    ci-review-orchestrator)  echo "statuses:write pull-requests:write issues:write" ;;
+    ci-review-orchestrator)  echo "statuses:write pull-requests:write issues:write contents:write" ;;
     *) return 1 ;;
   esac
 }
