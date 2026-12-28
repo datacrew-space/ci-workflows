@@ -357,7 +357,10 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ inputs.python-version }}-${{ inputs.pre-commit-version }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       # Installing hook environments clones repositories and can hit a transient network error, so
-      # retry that. The hook run itself is never retried: a failing hook must fail the job.
+      # retry that. Each attempt starts from a clean hook cache: a clone interrupted mid-flight leaves
+      # a repository directory with no tags, and pre-commit only clones when the directory is missing,
+      # so the stale directory fails every later attempt with "pathspec '<rev>' did not match".
+      # The hook run itself is never retried: a failing hook must fail the job.
       - name: Install hook environments
         env:
           PRE_COMMIT_VERSION: ${{ inputs.pre-commit-version }}
@@ -365,6 +368,7 @@ jobs:
           for attempt in 1 2 3 4; do
             if uvx "pre-commit@${PRE_COMMIT_VERSION}" install-hooks; then exit 0; fi
             echo "install-hooks attempt ${attempt} failed" >&2
+            rm -rf "${HOME}/.cache/pre-commit"
             sleep $((attempt * 10))
           done
           exit 1
