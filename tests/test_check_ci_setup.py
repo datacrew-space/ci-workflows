@@ -198,6 +198,16 @@ def test_a_false_switch_is_reported_off_as_a_warning_that_does_not_fail_the_run(
     assert "reviewer is off" in switch_line(out)
 
 
+def test_the_repository_switch_is_read_through_the_api_and_never_with_gh_variable_get(check):
+    """gh 2.46.0 has no `gh variable get`: the read must be an API GET, or the item goes UNKNOWN."""
+    code, out, _ = check(
+        caller_body=caller_text(), variables=f"{GOOD['variables']} CI_CODE_REVIEWER_ENABLED=true"
+    )
+    assert code == 0, out
+    assert "gh api repos/o/r/actions/variables/CI_CODE_REVIEWER_ENABLED" in check.calls()
+    assert "gh variable get" not in check.calls()
+
+
 def test_an_organization_false_switch_is_off_and_a_repository_value_overrides_it(check):
     code, out, _ = check(caller_body=caller_text(), org_vars="CI_CODE_REVIEWER_ENABLED=false")
     assert status_of(out, "variable CI_CODE_REVIEWER_ENABLED") == "WARN" and "organization" in switch_line(out)
