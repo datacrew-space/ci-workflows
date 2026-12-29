@@ -17,8 +17,8 @@
 # a new event on the same head does not re-review, `error` is retried by the next event.
 #
 # outcome comes from the claude-review job: approved-for-merge, changes-requested,
-# escalate-to-human, no-verdict, or anything else (tooling-failure, empty) for a review that did
-# not complete.
+# escalate-to-human, no-verdict, tooling-failure (the reviewer never ran), or anything else for a
+# review that did not complete.
 set -uo pipefail
 outcome="${1:-}"
 round="${2:-1}"
@@ -45,6 +45,8 @@ case "$outcome" in
     echo "failure|add|yes|$r: still changes requested after the review-responder's fixes. The two rounds did not converge." ;;
   no-verdict)
     echo "error|remove|no|$r: the review finished without a verdict. That is a tooling problem, not the code: re-run the workflow." ;;
+  tooling-failure)
+    echo "error|remove|no|$r: the reviewer never ran (tooling). That is a tooling problem, not the code: re-run the workflow." ;;
   *)
     echo "error|remove|no|$r: the review did not complete. That is a tooling problem, not the code: re-run the workflow." ;;
 esac

@@ -55,11 +55,18 @@ def test_round_two_still_requesting_changes_needs_a_human():
     assert message.startswith("Round 2 of 2:")
 
 
-@pytest.mark.parametrize("outcome", ["no-verdict", "tooling-failure", "", "anything-else"])
+@pytest.mark.parametrize("outcome", ["no-verdict", "", "anything-else"])
 def test_tooling_failures_are_error_without_label_or_ping(outcome):
     state, label, ping, message = report(outcome)
     assert (state, label, ping) == ("error", "remove", "no")
     assert "re-run the workflow" in message
+
+
+def test_a_reviewer_that_never_ran_says_so():
+    """`tooling-failure` is the reviewer never starting, not the review ending badly: name it."""
+    state, label, ping, message = report("tooling-failure")
+    assert (state, label, ping) == ("error", "remove", "no")
+    assert "never ran" in message and "re-run the workflow" in message
 
 
 @pytest.mark.parametrize(("round_", "shown"), [("2", "2"), ("", "1"), ("3", "1"), ("x", "1")])
