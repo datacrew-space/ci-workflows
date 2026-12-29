@@ -65,10 +65,14 @@ when configuring or operating it:
 - Merge bottom-up. A stacked PR cannot be merged with `gh pr merge`; it needs GitHub's asynchronous
   merge endpoint with the head SHA pinned, or the web UI. If your merge tooling blocks that endpoint,
   a human merges the stack in the UI.
-- **The review loop skips a PR whose base is not `base-branch`** (default `main`), and a skipped
-  review counts as a pass in the caller. An atomic stack merge never retargets the children, so
-  children merged that way land with no review at all. Retarget each child to the default branch and
-  let its review run before it merges, or merge a stack only after every layer has a recorded review.
+- **Every layer of a stack on `base-branch` is reviewed.** The gate reads the PR over the REST API
+  (`stack.base.ref`): an upper layer is reviewed against its own base, so its parent's commits are
+  left out. A PR on another branch with no stack is still skipped, and a skipped review counts as a
+  pass in the caller. A PR the gate cannot classify is reviewed, never skipped.
+- A stack merge lands every open layer below the one you merge, without retargeting them, so a layer
+  that was never reviewed can merge with it. Merge a stack only after every layer has a recorded
+  review. A layer that was linked into a stack after it was opened has no review yet: push a commit
+  (or edit it) to start one.
 - A stack must stay linear. When the trunk moves, use "Rebase stack" (or `gh stack rebase`); this is a
   force-push of every branch, so it is the owner's call. Merging the trunk into a stacked branch
   instead breaks linearity.

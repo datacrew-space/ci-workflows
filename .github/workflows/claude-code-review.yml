@@ -18,7 +18,9 @@ name: DataCrew CI review (reusable)
 # Rounds: a push by ci-review-responder makes the next review round 2 (the last). Any other push
 # starts again at round 1, because a person is steering.
 #
-# When it runs: not for drafts, fork PRs or a PR based on another branch. And not twice for one
+# When it runs: not for drafts or fork PRs, and only for a PR whose base is `base-branch` or, in a GitHub
+# stack, whose stack's base is `base-branch` (an upper layer). The diff is always against the PR's own base,
+# so a layer's review leaves out its parent's commits. Any other base is skipped. And not twice for one
 # head: the `gate` job (no model) reads the head SHA's statuses, and when the newest `review-verdict`
 # is `success` or `failure` and was set by the orchestrator App, the paid review is skipped and the
 # existing verdict stays untouched. This is what makes ready_for_review, reopened or a retarget on an
@@ -93,8 +95,9 @@ on:
         default: ""
       base-branch:
         description: >-
-          The branch PRs must target for the loop to run (the reviewer diffs against it). A PR based
-          on any other branch, such as a stacked PR, is skipped: the diff would include its parent's commits.
+          The branch PRs must target for the loop to run. A PR in a GitHub stack also runs when the
+          stack's base is this branch; its review diffs against its own base (the layer below), never
+          the stack's base. A PR on any other branch is skipped.
         type: string
         default: main
       protected-paths-extra:
@@ -178,23 +181,64 @@ on:
         required: false
 
 jobs:
-  # No model, no secrets: only decides whether this head still needs the paid review. Fail open:
-  # any trouble here lets the review run. A skipped gate (draft, fork, other base) skips the review too.
+  # No model, no secrets: decides whether this PR is reviewed at all (its base, see `scope`) and whether
+  # this head still needs the paid review. Fail closed on the scope: a PR it cannot classify is reviewed.
+  # Fail open on the verdict: any trouble there lets the review run.
   gate:
     if: >-
       ${{ !github.event.pull_request.draft
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.base.ref == inputs.base-branch }}
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     outputs:
       # True when the head already has a finished verdict, or when the verdict of an earlier commit is
       # carried over clean merges of the base. A carried verdict is set by `report`, not here.
-      skip: ${{ steps.decide.outputs.skip == 'true' || steps.carry.outputs.carried != '' }}
+      skip: ${{ steps.scope.outputs.scope == 'skip' || steps.decide.outputs.skip == 'true' || steps.carry.outputs.carried != '' }}
       carried: ${{ steps.carry.outputs.carried }}
     permissions:
       contents: read # fetch the history for the carry check
       statuses: read
+      pull-requests: read # read the PR's stack (the payload's `stack` is not relied on, see `scope`)
     steps:
+      # Which PRs are reviewed. The base is read from the REST API, not from the event payload: a PR
+      # on the base branch, or an upper layer of a GitHub stack whose stack base is the base branch, is
+      # reviewed; a PR on another branch with no stack is skipped; a stack based elsewhere is skipped.
+      # Anything it cannot read or classify is reviewed (never skipped). The reviewer diffs against the
+      # PR's own base, so an upper layer's review leaves out its parent's commits.
+      - name: Classify the PR's base (ordinary, stack layer, or other)
+        id: scope
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+        run: |
+          set -u
+          echo "scope=review" >> "$GITHUB_OUTPUT"
+          if ! [[ "$NUMBER" =~ ^[0-9]+$ && "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && "$BASE_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::warning::gate: cannot classify the PR; reviewing"
+            exit 0
+          fi
+          if ! pr=$(gh api "repos/$REPO/pulls/$NUMBER" 2> /dev/null); then
+            echo "::warning::gate: could not read the PR; reviewing"
+            exit 0
+          fi
+          verdict=$(printf '%s' "$pr" | jq -r --arg base "$BASE_BRANCH" '
+            if .base.ref == $base then "review"
+            elif .stack == null then "skip"
+            elif (.stack.base.ref | type) != "string" then "review"
+            elif .stack.base.ref == $base then "review"
+            else "skip" end' 2> /dev/null) || verdict=""
+          case "$verdict" in
+            review | skip) ;;
+            *) echo "::warning::gate: cannot classify the PR; reviewing"; verdict=review ;;
+          esac
+          echo "gate: scope $verdict"
+          echo "scope=$verdict" >> "$GITHUB_OUTPUT"
+          if [ "$verdict" = "skip" ]; then
+            echo "review skipped for PR $NUMBER: its base is not $BASE_BRANCH and it is not a stack layer on it" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Same fetch as the review job, but a failure here must not stop the review: fail open.
       - name: Locate the tooling
         continue-on-error: true
@@ -210,6 +254,7 @@ jobs:
 
       - name: Skip the review when this head already has a finished verdict
         id: decide
+        if: ${{ steps.scope.outputs.scope != 'skip' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -246,7 +291,7 @@ jobs:
       # The token is read-only and no agent runs in this job. Any trouble here reviews.
       - name: Carry the verdict over clean merges of the base
         id: carry
-        if: ${{ steps.decide.outputs.skip != 'true' }}
+        if: ${{ steps.scope.outputs.scope != 'skip' && steps.decide.outputs.skip != 'true' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -296,11 +341,11 @@ jobs:
     needs: gate
     # The caller decides whether it runs (gate the calling job). Not drafts, and never fork PRs: this runs
     # with a token. Not when the gate found a finished verdict for this head.
+    # `always()`: if the gate itself failed, its outputs are empty and the review runs (never a silent skip).
     if: >-
-      ${{ needs.gate.outputs.skip != 'true'
+      ${{ always() && needs.gate.result != 'cancelled' && needs.gate.outputs.skip != 'true'
       && !github.event.pull_request.draft
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.base.ref == inputs.base-branch }}
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     # Read by `respond` and `report`: the verdict outcome of this head, and which round it was.
     outputs:
@@ -355,9 +400,16 @@ jobs:
       - name: Validate the base-branch input
         env:
           BASE: ${{ inputs.base-branch }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           if ! [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
             echo "::error::base-branch must be a literal branch name ([A-Za-z0-9._/-]+)"
+            exit 1
+          fi
+          # The diff base is the PR's own base (its direct parent in a stack), so it is interpolated
+          # into the agent's tool list too: the same literal check applies.
+          if ! [[ "$PR_BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::the PR's base branch must be a literal branch name ([A-Za-z0-9._/-]+)"
             exit 1
           fi
 
@@ -522,12 +574,12 @@ jobs:
           # earlier step exported. Deny wins over allow.
           claude_args: >-
             --model sonnet --advisor opus --permission-mode default
-            --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/**),Write(/${{ runner.temp }}/review/**),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git diff --stat origin/${{ inputs.base-branch }}...HEAD),Bash(git diff --name-only origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline origin/${{ inputs.base-branch }}..HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
+            --allowedTools "Read,Grep,Glob,Edit(/${{ runner.temp }}/review/**),Write(/${{ runner.temp }}/review/**),Bash(git diff origin/${{ github.event.pull_request.base.ref }}...HEAD),Bash(git diff --stat origin/${{ github.event.pull_request.base.ref }}...HEAD),Bash(git diff --name-only origin/${{ github.event.pull_request.base.ref }}...HEAD),Bash(git log --oneline origin/${{ github.event.pull_request.base.ref }}..HEAD),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
             --disallowedTools "Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
             Act as the code-reviewer agent defined in ${{ runner.temp }}/agents/code-reviewer.md and follow it exactly.
             Review pull request ${{ github.repository }}/pull/${{ github.event.pull_request.number }}.
-            The base branch of this repository's PRs is origin/${{ inputs.base-branch }}: diff against it, not
+            The base branch of this pull request is origin/${{ github.event.pull_request.base.ref }}: diff against it, not
             against any other branch.
             You are running in CI mode: do not re-run pre-commit or pytest (the lint and test jobs already do),
             and never start, restart or call any service, host or container (no docker, no curl);
@@ -585,7 +637,7 @@ jobs:
           FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
           REVIEW_DIR: ${{ runner.temp }}/review
           REVIEWER_AGENT: ${{ runner.temp }}/agents/code-reviewer.md
-          BASE_BRANCH: ${{ inputs.base-branch }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -854,9 +906,16 @@ jobs:
       - name: Validate the base-branch input
         env:
           BASE: ${{ inputs.base-branch }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           if ! [[ "$BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
             echo "::error::base-branch must be a literal branch name ([A-Za-z0-9._/-]+)"
+            exit 1
+          fi
+          # The diff base is the PR's own base (its direct parent in a stack), so it is interpolated
+          # into the agent's tool list too: the same literal check applies.
+          if ! [[ "$PR_BASE" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::the PR's base branch must be a literal branch name ([A-Za-z0-9._/-]+)"
             exit 1
           fi
 
@@ -931,14 +990,14 @@ jobs:
           # approve, no label changes, no `gh api`. --permission-mode default: see the reviewer step.
           claude_args: >-
             --model sonnet --advisor opus --permission-mode default
-            --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
+            --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ github.event.pull_request.base.ref }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
             --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
             Act as the review-responder agent defined in ${{ runner.temp }}/agents/review-responder.md and follow it exactly,
             with these CI-mode overrides: this is round 1; you are on the reviewed commit; do NOT push (a separate
             workflow step pushes your commits); do NOT wait for CI; do NOT add labels or edit the PR.
             Work every finding from the latest review on ${{ github.repository }}/pull/${{ github.event.pull_request.number }}.
-            The base branch is origin/${{ inputs.base-branch }}.
+            The base branch is origin/${{ github.event.pull_request.base.ref }}.
             Fix real small findings in separate commits; open a follow-up issue for large
             ones; decline with a reason.
             Commit with these two commands and no other form, because other forms are refused:
@@ -1014,14 +1073,14 @@ jobs:
           allowed_bots: ${{ inputs.allowed-bots && format('{0},renovate,{1}', inputs.responder-bot-login, inputs.allowed-bots) || format('{0},renovate', inputs.responder-bot-login) }}
           claude_args: >-
             --model ${{ inputs.fallback-model }} --permission-mode default
-            --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ inputs.base-branch }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
+            --allowedTools "Read,Grep,Glob,Edit(/${{ github.workspace }}/**),Write(/${{ github.workspace }}/**),Edit(/${{ runner.temp }}/response/**),Write(/${{ runner.temp }}/response/**),Bash(git add -- *),Bash(git commit -m *),Bash(git status),Bash(git status --short),Bash(git diff),Bash(git diff --stat),Bash(git diff --cached),Bash(git diff origin/${{ github.event.pull_request.base.ref }}...HEAD),Bash(git log --oneline -n 20),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh issue view:*)"
             --disallowedTools "Edit(/${{ github.workspace }}/.git/**),Write(/${{ github.workspace }}/.git/**),Read(//proc/**),Read(//root/**),Read(//etc/**),Read(//actions-runner/**),Read(/${{ runner.temp }}/_runner_file_commands/**),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(less:*),Bash(more:*),Bash(env:*),Bash(printenv:*),Bash(strings:*),Bash(base64:*),Bash(xxd:*),Bash(od:*)"
           prompt: |
             Act as the review-responder agent defined in ${{ runner.temp }}/agents/review-responder.md and follow it exactly,
             with these CI-mode overrides: this is round 1; you are on the reviewed commit; do NOT push (a separate
             workflow step pushes your commits); do NOT wait for CI; do NOT add labels or edit the PR.
             Work every finding from the latest review on ${{ github.repository }}/pull/${{ github.event.pull_request.number }}.
-            The base branch is origin/${{ inputs.base-branch }}.
+            The base branch is origin/${{ github.event.pull_request.base.ref }}.
             Fix real small findings in separate commits; open a follow-up issue for large
             ones; decline with a reason.
             Commit with these two commands and no other form, because other forms are refused:

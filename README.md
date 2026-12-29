@@ -65,7 +65,7 @@ Updating every repository is then a one-line bump of the pinned SHA in each call
 | `infisical-claude-path`, `infisical-github-path` | Folders for the OAuth token and the Apps; default `/claude`, `/github` |
 | `runs-on` | JSON runner label for the review, respond and report jobs; default `"ubuntu-latest"` |
 | `push-runs-on` | JSON runner label for the push job. Must differ from `runs-on`. Empty disables the responder |
-| `base-branch` | Branch PRs must target for the loop to run; default `main`. A PR on any other base (a stacked PR) is skipped, because the reviewer's diff would include its parent's commits |
+| `base-branch` | Branch PRs must target for the loop to run; default `main`. A PR in a GitHub stack whose stack base is this branch also runs (an upper layer, reviewed against its own base, so its parent's commits are left out). A PR on any other branch with no stack is skipped; a PR the gate cannot classify is reviewed, never skipped. The base is read from the REST API, not from the event payload |
 | `protected-paths-extra` | Extra always-protected paths, one bash glob per line, for files inside otherwise editable directories (auth modules, generated files). Adds to the default-deny guard and can never allow a path |
 | `tooling-ref` | Commit of this repository to take the guard, scanner and report scripts from |
 | `reviewer-agent`, `responder-agent` | Agent prompt paths in the calling repository. They are read from the **base branch**, not from the PR (see design notes). If a file is not on the base yet, the generic template from `tooling-ref` is used, with a warning |
