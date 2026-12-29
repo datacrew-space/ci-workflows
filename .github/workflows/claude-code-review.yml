@@ -604,25 +604,9 @@ jobs:
         continue-on-error: true
         env:
           FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
-        run: |
-          set -u
-          url="${{ inputs.fallback-base-url }}"
-          model="${{ inputs.fallback-model }}"
-          auth=()
-          if [ -n "${FALLBACK_AUTH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $FALLBACK_AUTH_TOKEN"); fi
-          echo "--- checking $url/v1/models for $model ---"
-          if ! models=$(curl -sf --connect-timeout 10 "${auth[@]}" "$url/v1/models"); then
-            echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: gateway unreachable at $url; skipping"
-            exit 0
-          fi
-          if ! echo "$models" | grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$model\""; then
-            echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: $model not routed at $url; skipping"
-            exit 0
-          fi
-          echo "fallback=ready" >> "$GITHUB_OUTPUT"
-          echo "PASS: fallback endpoint ready ($model routed)"
+          FALLBACK_BASE_URL: ${{ inputs.fallback-base-url }}
+          FALLBACK_MODEL: ${{ inputs.fallback-model }}
+        run: bash "$TOOLING/scripts/fallback-gate.sh"
 
       - name: Run code-reviewer agent (fallback)
         id: claude-review-fallback
@@ -1029,25 +1013,9 @@ jobs:
         continue-on-error: true
         env:
           FALLBACK_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
-        run: |
-          set -u
-          url="${{ inputs.fallback-base-url }}"
-          model="${{ inputs.fallback-model }}"
-          auth=()
-          if [ -n "${FALLBACK_AUTH_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $FALLBACK_AUTH_TOKEN"); fi
-          echo "--- checking $url/v1/models for $model ---"
-          if ! models=$(curl -sf --connect-timeout 10 "${auth[@]}" "$url/v1/models"); then
-            echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: gateway unreachable at $url; skipping"
-            exit 0
-          fi
-          if ! echo "$models" | grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$model\""; then
-            echo "fallback=skip" >> "$GITHUB_OUTPUT"
-            echo "::warning::fallback: $model not routed at $url; skipping"
-            exit 0
-          fi
-          echo "fallback=ready" >> "$GITHUB_OUTPUT"
-          echo "PASS: fallback endpoint ready ($model routed)"
+          FALLBACK_BASE_URL: ${{ inputs.fallback-base-url }}
+          FALLBACK_MODEL: ${{ inputs.fallback-model }}
+        run: bash "$TOOLING/scripts/fallback-gate.sh"
 
       - name: Run review-responder agent (fallback)
         id: respond-agent-fallback

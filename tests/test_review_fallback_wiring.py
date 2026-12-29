@@ -23,8 +23,18 @@ WORKFLOW = ROOT / ".github" / "workflows" / "claude-code-review.yml"
 
 
 @pytest.fixture(scope="module")
-def job() -> dict:
-    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["claude-review"]
+def workflow() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def job(workflow) -> dict:
+    return workflow["jobs"]["claude-review"]
+
+
+@pytest.fixture(scope="module")
+def respond(workflow) -> dict:
+    return workflow["jobs"]["respond"]
 
 
 def step(job: dict, step_id: str) -> dict:
@@ -44,14 +54,14 @@ def test_the_fallback_step_calls_the_script_from_the_pinned_tooling(job):
     """The script is fetched at `tooling-ref`, never from the pull request under review."""
     fallback = step(job, "claude-review-fallback")
     assert "uses" not in fallback, "the fallback is a script call, not an agent action"
-    assert '$TOOLING/scripts/review-fallback-once.sh' in fallback["run"]
+    assert "$TOOLING/scripts/review-fallback-once.sh" in fallback["run"]
     assert fallback["continue-on-error"] is True, "a failed fallback must still reach the classifier"
 
 
 def test_the_script_the_fallback_step_calls_exists(job):
     """A rename in scripts/ would otherwise leave the step pointing at nothing."""
     run = step(job, "claude-review-fallback")["run"]
-    rel = re.search(r'\$TOOLING/(\S+\.sh)', run).group(1)
+    rel = re.search(r"\$TOOLING/(\S+\.sh)", run).group(1)
     assert (ROOT / rel).is_file(), rel
 
 
@@ -70,11 +80,51 @@ def test_the_health_gate_checks_the_endpoint_and_the_model_before_the_fallback_r
     assert "steps.claude-review.outcome == 'failure'" in condition
     assert "inputs.fallback-base-url != ''" in condition
     assert gate["continue-on-error"] is True, "an unreachable gateway must skip, not fail the job"
-    run = gate["run"]
-    assert "/v1/models" in run
-    assert "$model" in run, "the model handle must be checked against the routed ids"
-    assert "fallback=ready" in run and "fallback=skip" in run
     assert gate["env"]["FALLBACK_AUTH_TOKEN"] == "${{ secrets.FALLBACK_AUTH_TOKEN }}"
+    assert gate["env"]["FALLBACK_BASE_URL"] == "${{ inputs.fallback-base-url }}"
+    assert gate["env"]["FALLBACK_MODEL"] == "${{ inputs.fallback-model }}"
+    # The states live in the script so both gates share one implementation and it can be tested.
+    assert "scripts/fallback-gate.sh" in gate["run"]
+    assert (ROOT / "scripts" / "fallback-gate.sh").is_file()
+
+
+@pytest.mark.parametrize(
+    ("gate_id", "primary"),
+    [("fallback-gate", "claude-review"), ("respond-fallback-gate", "respond-agent")],
+)
+def test_both_gates_exist_and_are_gated_on_their_own_primary_step(workflow, gate_id, primary):
+    """The reviewer and the responder each carry a copy. Fixing one and not the other was the bug."""
+    job = workflow["jobs"]["claude-review" if primary == "claude-review" else "respond"]
+    gate = step(job, gate_id)
+    condition = cond(gate)
+    assert f"steps.{primary}.outcome == 'failure'" in condition
+    assert "inputs.fallback-base-url != ''" in condition
+    assert gate["continue-on-error"] is True
+    assert gate["env"]["FALLBACK_BASE_URL"] == "${{ inputs.fallback-base-url }}"
+    assert gate["env"]["FALLBACK_MODEL"] == "${{ inputs.fallback-model }}"
+    assert "scripts/fallback-gate.sh" in gate["run"], f"{gate_id} must run the shared script"
+
+
+def test_the_shared_gate_script_decides_every_http_state():
+    """`curl -f` collapses four states into one exit code; the script must not."""
+    run = (ROOT / "scripts" / "fallback-gate.sh").read_text(encoding="utf-8")
+    assert "curl -sf" not in run, "-f discards the status code on any 4xx"
+    assert "%{http_code}" in run
+    for state in ("000", "401", "403", "2??"):
+        assert state in run, f"the gate must handle {state}"
+    for reason in (
+        "no-url",
+        "unreachable",
+        "unauthorized",
+        "unauthorized-no-token",
+        "model-not-routed",
+        "no-model",
+        "gateway-error",
+    ):
+        assert reason in run, reason
+    # Both verdicts are reachable: `emit` writes them, and every branch calls it.
+    assert "printf 'fallback=%s\\n'" in run
+    assert run.count("emit skip") >= 4 and "emit ready" in run
 
 
 def test_the_fallback_writes_into_the_folder_the_scan_and_verdict_steps_read(job):
@@ -86,7 +136,7 @@ def test_the_fallback_writes_into_the_folder_the_scan_and_verdict_steps_read(job
     assert "REVIEW_DIR=$RUNNER_TEMP/review" in folder
     assert "mkdir -p" in folder
     prompt = named(job, "Take the reviewer prompt from the base branch")["run"]
-    assert '$RUNNER_TEMP/agents/code-reviewer.md' in prompt
+    assert "$RUNNER_TEMP/agents/code-reviewer.md" in prompt
 
 
 def test_a_fallback_success_counts_as_a_review_result_and_is_not_called_a_tooling_failure(job):
