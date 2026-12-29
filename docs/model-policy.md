@@ -40,8 +40,8 @@ Claude Code's gateway discovery filters `/v1/models` ids for "claude" or "anthro
 | Advisor | None (the fallback model has no advisor tier) |
 | Sub-agents | None for the reviewer; the responder's fallback still uses `CLAUDE_CODE_SUBAGENT_MODEL: haiku`, which the fallback model ignores |
 | Trigger | Primary step fails AND the fallback health gate passes |
-| Health gate | `GET /v1/models` must list the requested model before attempting |
-| Auth | Optional `FALLBACK_AUTH_TOKEN` sent as `Authorization: Bearer`; the public gateway requires it |
+| Health gate | `GET /v1/models` must list the requested model before attempting; a 401/403 skips with `unauthorized-no-token` (no credential wired) or `unauthorized-bad-token` (the credential the probe sent was rejected) |
+| Auth | `FALLBACK_AUTH_TOKEN` sent as `Authorization: Bearer`; the public gateway requires it and rejects a wrong-shaped value with `401 {"detail":"Invalid token: Not a dc_ token"}` |
 
 Caller usage:
 
@@ -61,6 +61,15 @@ the same `review.md` / `verdict` files as the primary step. It does not run Clau
 tool permissions or sub-agents. The responder fallback keeps the `claude-code-action` shape because
 it must edit files and commit. If either fallback fails, the outcome is a tooling failure, reported
 on the PR.
+
+The token's **shape** is part of the contract, not just its presence. The public gateway accepts only
+its own `dc_`-prefixed tokens and answers anything else with
+`401 {"detail":"Invalid token: Not a dc_ token"}` — a value that was truncated on paste, had its
+prefix stripped, or came from another environment is rejected the same way. The health gate probes
+with the same credential the retry will use, so that 401 is conclusive and the gate skips with
+`unauthorized-bad-token` instead of spending the request and reporting a tooling failure. When you
+see that reason, the fix is the secret, not the workflow: re-set `HOUSE_GATEWAY_TOKEN` to the full
+token value and re-run.
 
 `tests/test_model_policy.py` exempts `claude-code-action` fallback steps (id ending in `-fallback`)
 from the Sonnet/Opus requirement and instead asserts they use `inputs.fallback-model` with no

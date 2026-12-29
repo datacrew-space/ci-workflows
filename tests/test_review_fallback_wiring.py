@@ -117,6 +117,7 @@ def test_the_shared_gate_script_decides_every_http_state():
         "unreachable",
         "unauthorized",
         "unauthorized-no-token",
+        "unauthorized-bad-token",
         "model-not-routed",
         "no-model",
         "gateway-error",

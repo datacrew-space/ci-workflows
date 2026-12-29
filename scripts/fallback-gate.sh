@@ -8,10 +8,12 @@
 #
 #   no URL configured      skip, reason=no-url           (the caller left fallback-base-url empty)
 #   000 / connection fail  skip, reason=unreachable      (host down, DNS, timeout, refused)
-#   401 / 403              ready only when a bearer token is configured, else skip,
-#                          reason=unauthorized-no-token  (host is ALIVE. A configured token is what
-#                          authenticates it, so the probe may not see 2xx; an empty one means the
-#                          caller never wired the credential and the retry would 401 too)
+#   401 / 403              skip either way, because the probe already carried the credential the
+#                          retry would carry and the gateway just refused it:
+#                            reason=unauthorized-no-token  (no token wired; the retry would 401 too)
+#                            reason=unauthorized-bad-token (a token WAS sent and was rejected, so it
+#                               is the wrong shape or revoked; the retry cannot succeed either)
+#                          Neither reads as "gateway down": the host answered.
 #   2xx                    ready only if $model is routed, else skip, reason=model-not-routed
 #   any other status       skip, reason=gateway-error    (the gateway answered, but not as a gateway)
 #
@@ -50,16 +52,22 @@ case "$status" in
     exit 0
     ;;
   401 | 403)
-    # Alive and asking for credentials. The fallback step sends FALLBACK_AUTH_TOKEN, so this is the
-    # expected state when the gateway requires a bearer token; skipping here would turn a credential
-    # problem into a silent skip that looks like "gateway down". But an EMPTY token is the one case
-    # where the retry cannot succeed either: the caller never wired the credential, so the endpoint is
-    # configured without a key. Skip with its own reason instead of spending a doomed request.
+    # The host answered, so it is alive — but "alive" is not "usable", and which of the two this is
+    # depends on whether the probe carried a credential.
+    #
+    #   no token wired     skip, unauthorized-no-token. The caller configured the endpoint without a
+    #                      key; the retry would 401 too. A caller mistake, not a gateway verdict.
+    #   token sent, 401    skip, unauthorized-bad-token. The probe carried the SAME credential the
+    #                      retry will carry, so the gateway has already rejected it: wrong shape,
+    #                      wrong audience, or revoked. Retrying spends a request to learn nothing.
+    #
+    # Both skip. Neither is `gateway-error` or `unreachable`: the gateway is up and speaking, and the
+    # reason must name the credential, not the network.
     if [ -z "${FALLBACK_AUTH_TOKEN:-}" ]; then
       emit skip unauthorized-no-token
-      exit 0
+    else
+      emit skip unauthorized-bad-token
     fi
-    emit ready unauthorized
     exit 0
     ;;
   2??) ;;
