@@ -392,7 +392,9 @@ def test_a_term_on_a_markdown_heading_line_is_found(tmp_path):
 
 
 def test_a_matcher_error_while_reading_issues_fails_instead_of_passing(tmp_path):
-    # `[Z-a]q` is an invalid range for awk: the matcher exits 1 without naming a hit.
+    # An unterminated group is a pattern awk cannot compile. `check_issues` probes the whole denylist
+    # first and exits 2 on it, so the probe is what fails here — the point being that a broken pattern
+    # never reads as "the issue text is clean".
     gh = fake_gh(
         tmp_path,
         {
@@ -400,19 +402,21 @@ def test_a_matcher_error_while_reading_issues_fails_instead_of_passing(tmp_path)
             "repos/o/r/issues/comments": (0, []),
         },
     )
-    r = run("--issues", "o/r", env={"GH_BIN": gh, "PRIVATE_TERMS": "[Z-a]q"})
-    assert r.returncode != 0, r.stdout + r.stderr
-    assert "FAIL issue-text-matcher-error" in r.stdout
+    r = run("--issues", "o/r", env={"GH_BIN": gh, "PRIVATE_TERMS": "("})
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "invalid regular expression" in r.stderr
     assert "PASS issue-text" not in r.stdout
 
 
-def test_a_path_is_hidden_when_the_matcher_errors(tmp_path):
+def test_a_matcher_error_while_reading_a_path_hides_the_path(tmp_path):
+    """`check_tree` has no whole-denylist probe, so an uncompilable pattern reaches `shown()` per path
+    and the path is withheld rather than printed. This is the branch that reports the error by hiding."""
     make_tree(tmp_path)
     token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2"
     (tmp_path / "Zq-notes.txt").write_text(f"token {token}\n")
-    r = run("--tree", str(tmp_path), env={"PRIVATE_TERMS": "[Z-a]q"})
-    assert r.returncode == 1
-    assert "Zq-notes" not in r.stdout + r.stderr
+    r = run("--tree", str(tmp_path), env={"PRIVATE_TERMS": "("})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "Zq-notes.txt" not in r.stdout + r.stderr
     assert "<path hidden>" in r.stdout
 
 
