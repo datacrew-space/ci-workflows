@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WF = ROOT / ".github" / "workflows"
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 
 
 def load(path: Path) -> dict:
@@ -52,7 +53,7 @@ def test_private_terms_secret_is_optional():
 
 def test_checkout_is_full_depth_without_credentials():
     first = steps(GUARDS)[0]
-    assert first["uses"] == "actions/checkout@v7"
+    assert first["uses"] == CHECKOUT
     assert first["with"] == {"fetch-depth": 0, "persist-credentials": False}
 
 

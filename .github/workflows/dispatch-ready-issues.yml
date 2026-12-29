@@ -207,7 +207,7 @@ jobs:
       issues: write
     steps:
       - name: Checkout the decision scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: datacrew-space/ci-workflows
           ref: ${{ inputs.tooling-ref }}
@@ -293,7 +293,7 @@ jobs:
       # The default branch tip at dispatch time. No stored credentials in .git/config: this job
       # never pushes.
       - name: Checkout the default branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -437,7 +437,7 @@ jobs:
 
       - name: Hand the output to the publish job
         if: ${{ always() && steps.implement-agent.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agent-${{ matrix.issue }}
           path: ${{ runner.temp }}/out/
@@ -464,7 +464,7 @@ jobs:
       # The decisions about untrusted agent output are scripts from THIS tooling repository at a pinned
       # ref, never from the agent's bundle or the repository under work.
       - name: Checkout the decision scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: datacrew-space/ci-workflows
           ref: ${{ inputs.tooling-ref }}
@@ -477,7 +477,7 @@ jobs:
       - name: Download the agent's output
         id: download
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: agent-${{ matrix.issue }}
           path: ${{ runner.temp }}/agent

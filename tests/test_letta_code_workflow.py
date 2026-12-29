@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "letta-code.yml"
 CALLER = ROOT / "examples" / "letta-code-caller.yml"
 ACTION = "letta-ai/letta-code-action@b50e45b91c77d5a7b8a64f4088bedcd8c442bd13"
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 WAITS = "${{ steps.act.outputs.act == 'true' }}"
 PHRASE = "inputs.trigger-phrase"
 
@@ -389,7 +390,7 @@ def test_the_job_is_exactly_decide_checkout_agent(job):
     assert decide_step["id"] == "act"
     assert decide_step["shell"] == "bash"
     assert set(decide_step) == {"name", "id", "shell", "env", "run"}
-    assert checkout == {"uses": "actions/checkout@v7", "if": WAITS}, (
+    assert checkout == {"uses": CHECKOUT, "if": WAITS}, (
         "no `ref`: the event's default ref only. On a review event that is the pull request's merge ref,"
         " and the fork refusal keeps that to this repository's own branches"
     )
