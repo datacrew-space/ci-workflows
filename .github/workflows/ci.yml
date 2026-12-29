@@ -58,6 +58,6 @@ jobs:
     uses: datacrew-space/ci-workflows/.github/workflows/guards.yml@main
     with:
       tooling-ref: main
-      allowed-email-regex: '(@users\.noreply\.github\.com|^noreply@github\.com|^noreply@anthropic\.com|^jaewilson07@gmail\.com)$'
+      allowed-email-regex: '(@users\.noreply\.github\.com|^noreply@github\.com|^noreply@anthropic\.com|^jaewilson07@gmail\.com|^alix\.datacrew@gmail\.com)$'
     secrets:
       PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
