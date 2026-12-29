@@ -39,9 +39,9 @@ jobs:
     # three Apps installed on this repository. This repository is public and its guards refuse private
     # host and project names, so the Infisical coordinates are variables, not literals.
     if: ${{ vars.CI_CODE_REVIEWER_ENABLED != 'false' && (github.event.action != 'edited' || github.event.changes.base != null) }}
-    uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@cba33e83d2dca8819d360543ad456bea96fabe8c
+    uses: datacrew-space/ci-workflows/.github/workflows/claude-code-review.yml@38c070ae54baca80fe2bb109a0531dfa4e49a477
     with:
-      tooling-ref: cba33e83d2dca8819d360543ad456bea96fabe8c
+      tooling-ref: 38c070ae54baca80fe2bb109a0531dfa4e49a477
       infisical-domain: ${{ vars.INFISICAL_DOMAIN }}
       infisical-project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
       # Our own runners only when both actors are trusted. Their trust gate refuses anyone else on a public
