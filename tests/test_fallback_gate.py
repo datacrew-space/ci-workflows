@@ -70,16 +70,39 @@ def _run(
     return pairs
 
 
-def test_a_401_means_the_gateway_is_alive_and_the_fallback_proceeds(tmp_path: Path) -> None:
-    """The bug in #34: `-f` turned this into "unreachable" and the fallback never ran."""
-    assert _run(tmp_path, '{"detail":"missing required scope"}', "401") == {
-        "fallback": "ready",
-        "fallback-reason": "unauthorized",
+def test_a_401_without_a_token_is_alive_but_unusable(tmp_path: Path) -> None:
+    """The bug in #34: `-f` turned this into "unreachable" and the reason blamed the network.
+
+    The host answered, so it is alive; with no credential wired the retry would 401 as well, so the
+    fallback skips — but with a reason that names the credential, not the gateway.
+    """
+    assert _run(tmp_path, '{"detail":"missing required scope"}', "401", token="") == {
+        "fallback": "skip",
+        "fallback-reason": "unauthorized-no-token",
     }
 
 
-def test_a_403_is_alive_too(tmp_path: Path) -> None:
-    assert _run(tmp_path, '{"detail":"forbidden"}', "403")["fallback-reason"] == "unauthorized"
+def test_a_403_without_a_token_is_the_same_case(tmp_path: Path) -> None:
+    assert _run(tmp_path, '{"detail":"forbidden"}', "403", token="")["fallback-reason"] == (
+        "unauthorized-no-token"
+    )
+
+
+def test_a_401_that_sent_a_token_is_a_bad_token_not_a_doomed_retry(tmp_path: Path) -> None:
+    """The probe carries the same credential the retry will, so a 401 with a token set is conclusive.
+
+    knowledge-extraction #46/#47: `HOUSE_GATEWAY_TOKEN` held a value the gateway rejected
+    (`Invalid token: Not a dc_ token`), the gate reported `ready`, the fallback fired and 401'd, and
+    the whole thing surfaced as a tooling failure. Skipping with its own reason names the real cause.
+    """
+    assert _run(tmp_path, '{"detail":"Invalid token: Not a dc_ token"}', "401") == {
+        "fallback": "skip",
+        "fallback-reason": "unauthorized-bad-token",
+    }
+
+
+def test_a_403_that_sent_a_token_is_also_a_bad_token(tmp_path: Path) -> None:
+    assert _run(tmp_path, '{"detail":"forbidden"}', "403")["fallback-reason"] == "unauthorized-bad-token"
 
 
 def test_a_401_without_a_configured_token_skips_with_its_own_reason(tmp_path: Path) -> None:
