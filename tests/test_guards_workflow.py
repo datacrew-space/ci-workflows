@@ -152,7 +152,10 @@ def test_tooling_is_fetched_from_the_input_ref():
     assert fetch in run_lines(s)
 
 
-OWNER_REGEX = r"(@users\.noreply\.github\.com|^noreply@github\.com|^noreply@anthropic\.com|^jaewilson07@gmail\.com)$"
+OWNER_REGEX = (
+    r"(@users\.noreply\.github\.com|^noreply@github\.com|^noreply@anthropic\.com"
+    r"|^jaewilson07@gmail\.com|^alix\.datacrew@gmail\.com)$"
+)
 
 
 def test_ci_calls_the_trusted_gate_from_main():
@@ -173,10 +176,31 @@ def test_the_owners_regex_accepts_the_default_noreply_forms_and_the_owner_only()
     import re
 
     rx = re.compile(OWNER_REGEX, re.IGNORECASE)
-    for ok in ("a@users.noreply.github.com", "noreply@github.com", "noreply@anthropic.com", "jaewilson07@gmail.com"):
+    for ok in (
+        "a@users.noreply.github.com",
+        "noreply@github.com",
+        "noreply@anthropic.com",
+        "jaewilson07@gmail.com",
+        "alix.datacrew@gmail.com",
+    ):
         assert rx.search(ok), ok
-    for bad in ("someone@gmail.com", "jaewilson07@gmail.com.evil.example", "x-jaewilson07@gmail.com", "a@example.org"):
+    for bad in (
+        "someone@gmail.com",
+        "jaewilson07@gmail.com.evil.example",
+        "x-jaewilson07@gmail.com",
+        "alix.datacrew@gmail.com.evil.example",
+        "x-alix.datacrew@gmail.com",
+        "alixdatacrew@gmail.com",
+        "a@example.org",
+    ):
         assert not rx.search(bad), bad
+
+
+def test_both_callers_of_the_gate_declare_the_same_allowlist():
+    """ci.yml gates each pull request and guards-history.yml sweeps all history. A caller that keeps
+    the old list makes the weekly sweep fail on a commit the pull-request gate already accepted."""
+    assert load(WF / "ci.yml")["jobs"]["guards"]["with"]["allowed-email-regex"] == OWNER_REGEX
+    assert load(WF / "guards-history.yml")["jobs"]["guards"]["with"]["allowed-email-regex"] == OWNER_REGEX
 
 
 def test_trusted_caller_example_pins_the_workflow_and_the_tooling_to_main():
