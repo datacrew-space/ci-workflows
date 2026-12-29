@@ -8,8 +8,10 @@
 #
 #   no URL configured      skip, reason=no-url           (the caller left fallback-base-url empty)
 #   000 / connection fail  skip, reason=unreachable      (host down, DNS, timeout, refused)
-#   401 / 403              ready, reason=unauthorized    (host is ALIVE; the bearer token authenticates
-#                                                         it, so a missing or wrong token must not skip)
+#   401 / 403              ready only when a bearer token is configured, else skip,
+#                          reason=unauthorized-no-token  (host is ALIVE. A configured token is what
+#                          authenticates it, so the probe may not see 2xx; an empty one means the
+#                          caller never wired the credential and the retry would 401 too)
 #   2xx                    ready only if $model is routed, else skip, reason=model-not-routed
 #   any other status       skip, reason=gateway-error    (the gateway answered, but not as a gateway)
 #
@@ -50,7 +52,13 @@ case "$status" in
   401 | 403)
     # Alive and asking for credentials. The fallback step sends FALLBACK_AUTH_TOKEN, so this is the
     # expected state when the gateway requires a bearer token; skipping here would turn a credential
-    # problem into a silent skip that looks like "gateway down".
+    # problem into a silent skip that looks like "gateway down". But an EMPTY token is the one case
+    # where the retry cannot succeed either: the caller never wired the credential, so the endpoint is
+    # configured without a key. Skip with its own reason instead of spending a doomed request.
+    if [ -z "${FALLBACK_AUTH_TOKEN:-}" ]; then
+      emit skip unauthorized-no-token
+      exit 0
+    fi
     emit ready unauthorized
     exit 0
     ;;

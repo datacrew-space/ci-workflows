@@ -112,7 +112,15 @@ def test_the_shared_gate_script_decides_every_http_state():
     assert "%{http_code}" in run
     for state in ("000", "401", "403", "2??"):
         assert state in run, f"the gate must handle {state}"
-    for reason in ("no-url", "unreachable", "unauthorized", "model-not-routed", "gateway-error"):
+    for reason in (
+        "no-url",
+        "unreachable",
+        "unauthorized",
+        "unauthorized-no-token",
+        "model-not-routed",
+        "no-model",
+        "gateway-error",
+    ):
         assert reason in run, reason
     # Both verdicts are reachable: `emit` writes them, and every branch calls it.
     assert "printf 'fallback=%s\\n'" in run

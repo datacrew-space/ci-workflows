@@ -40,7 +40,13 @@ def _stub(tmp_path: Path, body: str, status: str) -> Path:
 
 
 def _run(
-    tmp_path: Path, body: str, status: str, *, url: str = "http://gw.test", model: str = "claude-house"
+    tmp_path: Path,
+    body: str,
+    status: str,
+    *,
+    url: str = "http://gw.test",
+    model: str = "claude-house",
+    token: str = "test-token",
 ) -> dict[str, str]:
     work = tmp_path / f"run-{len(list(tmp_path.iterdir()))}"
     work.mkdir()
@@ -55,7 +61,7 @@ def _run(
             "GITHUB_OUTPUT": str(out),
             "FALLBACK_BASE_URL": url,
             "FALLBACK_MODEL": model,
-            "FALLBACK_AUTH_TOKEN": "test-token",
+            "FALLBACK_AUTH_TOKEN": token,
         }
     )
     done = subprocess.run([BASH or "bash", str(SCRIPT)], env=env, capture_output=True, text=True)
@@ -74,6 +80,18 @@ def test_a_401_means_the_gateway_is_alive_and_the_fallback_proceeds(tmp_path: Pa
 
 def test_a_403_is_alive_too(tmp_path: Path) -> None:
     assert _run(tmp_path, '{"detail":"forbidden"}', "403")["fallback-reason"] == "unauthorized"
+
+
+def test_a_401_without_a_configured_token_skips_with_its_own_reason(tmp_path: Path) -> None:
+    """Alive is not the same as usable: with no bearer wired, the retry would 401 as well.
+
+    The reason must not be `unreachable` — the host answered. It must not be bare `unauthorized`
+    either, because that reason means "proceed anyway, the token authenticates it".
+    """
+    assert _run(tmp_path, '{"detail":"missing required scope"}', "401", token="") == {
+        "fallback": "skip",
+        "fallback-reason": "unauthorized-no-token",
+    }
 
 
 def test_a_connection_failure_is_unreachable(tmp_path: Path) -> None:
