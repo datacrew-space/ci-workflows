@@ -123,7 +123,7 @@ def shown(text: str) -> str:
     matcher that cannot decide must not be read as "does not match".
     """
     result = terms_check(text, "path", require=False)
-    if result.status == "hits" or (result.status == "error" and not result.config):
+    if result.status == "hits" or result.status == "error":
         return "<path hidden>"
     return text
 
