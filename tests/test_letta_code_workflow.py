@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "letta-code.yml"
 CALLER = ROOT / "examples" / "letta-code-caller.yml"
 ACTION = "letta-ai/letta-code-action@b50e45b91c77d5a7b8a64f4088bedcd8c442bd13"
-CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7"
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 WAITS = "${{ steps.act.outputs.act == 'true' }}"
 PHRASE = "inputs.trigger-phrase"
 
