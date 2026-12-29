@@ -553,7 +553,7 @@ jobs:
         continue-on-error: true
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
@@ -969,7 +969,7 @@ jobs:
         continue-on-error: true
         env:
           CLAUDE_CODE_SUBAGENT_MODEL: haiku # sub-agents; see docs/model-policy.md
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.agent-token.outputs.token }}
@@ -1064,7 +1064,7 @@ jobs:
           CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "1"
           ANTHROPIC_API_KEY: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.FALLBACK_AUTH_TOKEN }}
-        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.FALLBACK_AUTH_TOKEN || 'ci-fallback-not-used' }}
           github_token: ${{ steps.agent-token.outputs.token }}
