@@ -41,7 +41,7 @@ fi
 
 echo "--- checking $url/v1/models for ${model:-<unset>} ---"
 # -sS not -sf: the status code is the answer, and `-f` would throw it away on any 4xx.
-probe="$(curl -sS --connect-timeout 10 --max-time 30 "${auth[@]}" -o - -w '%{http_code}' "$url/v1/models" 2>/dev/null)"
+probe="$(curl -sS --connect-timeout 10 --max-time 30 "${auth[@]}" -o - -w '\n%{http_code}' "$url/v1/models" 2>/dev/null)"
 status="${probe##*$'\n'}"
 body="${probe%$'\n'*}"
 [ "$status" = "$body" ] && body=""
