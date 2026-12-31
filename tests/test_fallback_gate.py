@@ -16,6 +16,10 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -27,13 +31,22 @@ pytestmark = pytest.mark.skipif(BASH is None, reason="bash is required to run th
 
 
 def _stub(tmp_path: Path, body: str, status: str) -> Path:
-    """A ``curl`` that writes ``body`` and reports ``status``, the way the real one does with -w."""
+    """A ``curl`` that writes ``body``, then expands the caller's own ``-w`` format, like the real one.
+
+    It must not add a separator of its own: a stub that did hid a gate that never asked for one and
+    so read every real answer as ``gateway-error``.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "curl"
     stub.write_text(
-        '#!/usr/bin/env bash\nprintf \'%s\\n%s\' "$STUB_BODY" "$STUB_STATUS"\n',
+        "#!/usr/bin/env bash\n"
+        "fmt=''\n"
+        'while [ $# -gt 0 ]; do [ "$1" = "-w" ] && fmt="$2"; shift; done\n'
+        "printf '%s' \"$STUB_BODY\"\n"
+        "printf '%b' \"${fmt//'%{http_code}'/$STUB_STATUS}\"\n",
         encoding="utf-8",
+        newline="\n",
     )
     stub.chmod(0o755)
     return bin_dir
@@ -143,3 +156,61 @@ def test_no_url_configured_skips_without_probing(tmp_path: Path) -> None:
 
 def test_a_2xx_without_a_model_skips_rather_than_guessing(tmp_path: Path) -> None:
     assert _run(tmp_path, '{"data":[]}', "200", model="")["fallback-reason"] == "no-model"
+
+
+@contextmanager
+def _gateway(status: int, body: str) -> Iterator[str]:
+    """A real HTTP server on loopback that answers every GET with ``status`` and ``body``."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            payload = body.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep the test output quiet."""
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs the real curl")
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, '{"data":[{"id":"claude-house"}]}', ("ready", "routed")),
+        (200, '{"data":[{"id":"claude-house"}]}\n', ("ready", "routed")),
+        (200, '{"data":[{"id":"other"}]}', ("skip", "model-not-routed")),
+        (401, '{"detail":"no"}', ("skip", "unauthorized-bad-token")),
+        (500, "oops", ("skip", "gateway-error(http 500)")),
+    ],
+)
+def test_the_real_curl_against_a_real_server(tmp_path: Path, status: int, body: str, expected: tuple[str, str]) -> None:
+    """No stub: the gate has to read what curl really writes."""
+    out = tmp_path / "gh_output"
+    out.write_text("", encoding="utf-8")
+    with _gateway(status, body) as url:
+        env = {
+            **os.environ,
+            "GITHUB_OUTPUT": str(out),
+            "FALLBACK_BASE_URL": url,
+            "FALLBACK_MODEL": "claude-house",
+            "FALLBACK_AUTH_TOKEN": "test-token",
+            "NO_PROXY": "127.0.0.1",
+        }
+        done = subprocess.run([BASH or "bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert out.read_text(encoding="utf-8").splitlines() == [
+        f"fallback={expected[0]}",
+        f"fallback-reason={expected[1]}",
+    ]
